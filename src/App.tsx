@@ -389,8 +389,9 @@ export default function App() {
       );
 
       if (id !== drawIdRef.current) return;
+      // Pause on the name so the stop reads as a visit, not a fly-by.
       setHighlighted(name);
-      await sleep(220); // linger so the stop reads
+      await sleep(1800);
     }
 
     if (id !== drawIdRef.current) return;
