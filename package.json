@@ -1,0 +1,16 @@
+{
+  "name": "raffle-picker",
+  "version": "1.0.0",
+  "description": "Full-screen raffle picker with a roaming cat.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.ts --bundle --minify --format=iife --outfile=app.js",
+    "dev": "esbuild src/main.ts --bundle --outfile=app.js --watch --servedir=.",
+    "test": "node test/raffle.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
