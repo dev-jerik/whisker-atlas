@@ -1,10 +1,9 @@
 # Whisker Atlas
 
-Names are scattered across a whole-screen ground, each inside a raffle-ticket
-rectangle sized to fit just that name. A cat with a side-body and front-facing
-face walks around the ground with animated legs, tail, ears and eyes, sized to
-each ticket, visits every name, lands on the winning ticket and bites it when
-you draw.
+Names are scattered across a large map that is bigger than the screen, each
+inside a ticket rectangle sized to fit just that name. A cat with a side-body
+and front-facing face walks around the map with animated legs, tail, ears and
+eyes, sized to each ticket, visits names and bites the winner when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -28,18 +27,19 @@ from `main` via `.github/workflows/deploy.yml`.
 
 ## Use
 
-- **Draw winner** (or press `Space`): the cat walks from name to name,
-  visiting every name (about 12 seconds for 12 names), then lands on the winning
-  ticket and bites it. A winner card and confetti show the winner.
-- The cat sits behind each ticket (ticket in front, name readable), about 1.6x
-  the ticket width, so its head and legs peek around the name.
-- **Add a name**: adds it to the board and saves it in that browser's
+- **Draw winner** (or press `Space`): choose a time from 15 to 60 seconds. The
+  cat follows the map camera and visits as many names as it can before the
+  time runs out, then goes to the winner, bites it and shows the card.
+- The map is larger than the viewport; the camera follows the cat smoothly.
+- Names keep their full text. Ticket size and font adjust to fit the name, and
+  the scatter avoids overlaps.
+- **Add a name**: adds it to the map and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
-  list caps at 200 names.
+  list caps at 500 names.
 - **Reset**: restores the 12 sample names and clears the saved list.
-- Tickets scatter randomly on load, when a new name needs a spot, and after a
-  resize. They keep a gap and stay clear of the control dock. The cat idles on
-  free spots and never covers a ticket while wandering.
+- The prototype was tested with 100 names: no ticket overlaps, and a 15-second
+  draw visited 15 names before revealing the winner. The 500-name cap is in
+  place for the next pass.
 
 ## How it's organized
 
@@ -50,7 +50,8 @@ from `main` via `.github/workflows/deploy.yml`.
 - `src/components/WinnerCard.tsx` — the big winner reveal card
 - `src/components/Dock.tsx` — add/draw/reset controls
 - `src/logic.ts` — collision-free placement, picking, font sizing
-- `src/styles.css` — ground, tickets, cat animation, dock, winner card
+- `src/map.ts` — world sizing, cat targets, blocked grid and A* pathfinding
+- `src/styles.css` — ground/map, tickets, cat animation, dock, winner card
 
 ## Change the sample names
 

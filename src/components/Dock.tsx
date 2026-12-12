@@ -3,13 +3,24 @@ import React from "react";
 interface DockProps {
   count: number;
   busy: boolean;
+  drawSeconds: number;
+  onDrawSecondsChange: (seconds: number) => void;
   onAdd: (name: string) => boolean;
   onDraw: () => void;
   onReset: () => void;
   dockRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export function Dock({ count, busy, onAdd, onDraw, onReset, dockRef }: DockProps) {
+export function Dock({
+  count,
+  busy,
+  drawSeconds,
+  onDrawSecondsChange,
+  onAdd,
+  onDraw,
+  onReset,
+  dockRef,
+}: DockProps) {
   const [value, setValue] = React.useState("");
 
   return (
@@ -17,6 +28,22 @@ export function Dock({ count, busy, onAdd, onDraw, onReset, dockRef }: DockProps
       <span className="count" aria-live="polite">
         {count} {count === 1 ? "name" : "names"}
       </span>
+
+      <label className="timer">
+        <span>Time</span>
+        <select
+          value={drawSeconds}
+          onChange={(event) => onDrawSecondsChange(Number(event.target.value))}
+          disabled={busy}
+          aria-label="Draw time"
+        >
+          <option value={15}>15s</option>
+          <option value={20}>20s</option>
+          <option value={30}>30s</option>
+          <option value={45}>45s</option>
+          <option value={60}>60s</option>
+        </select>
+      </label>
 
       <form
         className="add"

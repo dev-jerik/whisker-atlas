@@ -1,19 +1,36 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CatArt } from "./components/CatArt";
 import { Dock } from "./components/Dock";
 import { Ticket, type TileLayout } from "./components/Ticket";
 import { WinnerCard } from "./components/WinnerCard";
-import { clamp, findSpot, normalizeNames, pickIndex, overlaps, type Area, type Rect } from "./logic";
+import {
+  CAT_HEIGHT,
+  CAT_WIDTH,
+  TILE_GAP,
+  WORLD_MARGIN,
+  buildBlockedGrid,
+  findCatTarget,
+  findPath,
+  worldSizeFor,
+  type Point,
+  type WorldSize,
+} from "./map";
+import {
+  clamp,
+  findSpot,
+  normalizeNames,
+  pickIndex,
+  overlaps,
+  type Area,
+  type Rect,
+} from "./logic";
 import { SAMPLE_NAMES } from "./names";
 
 const STORAGE_KEY="***";
-const MAX_NAMES = 200;
-const MAX_TOUR = 24;
-const GAP = 18;
-const MARGIN = 18;
-
-type Size = { w: number; h: number; dockH: number };
-type Point = { x: number; y: number };
+const MAX_NAMES = 500;
+const DRAW_CARD_LINGER = 650;
+const VISIT_LINGER = 450;
+const CAT_SPEED = 420;
 
 function loadNames(): string[] {
   try {
@@ -48,19 +65,29 @@ function confetti(): void {
 
 export default function App() {
   const [names, setNames] = useState<string[]>(loadNames);
+  const world = useMemo(() => worldSizeFor(names), [names]);
   const [tiles, setTiles] = useState<TileLayout[]>([]);
   const [winner, setWinner] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [bitingName, setBitingName] = useState<string | null>(null);
   const [showCard, setShowCard] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [size, setSize] = useState<{ w: number; h: number; dockH: number }>({ w: 0, h: 0, dockH: 0 });
+  const [drawSeconds, setDrawSeconds] = useState(30);
 
-  const groundRef = useRef<HTMLElement>(null);
+  const obstacles = useMemo(
+    () => tiles.map((tile) => ({ x: tile.x, y: tile.y, w: tile.w, h: tile.h })),
+    [tiles],
+  );
+  const blockedGrid = useMemo(
+    () => buildBlockedGrid(obstacles, world, CAT_WIDTH, CAT_HEIGHT, TILE_GAP),
+    [obstacles, world],
+  );
+
   const dockRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const catRef = useRef<HTMLDivElement>(null);
   const catPos = useRef<Point>({ x: 0, y: 0 });
-  const catSize = useRef({ w: 110, h: 92 });
+  const catSize = useRef({ w: CAT_WIDTH, h: CAT_HEIGHT });
   const busyRef = useRef(false);
   const drawIdRef = useRef(0);
   const catRafRef = useRef(0);
@@ -69,12 +96,12 @@ export default function App() {
   const catQueueRef = useRef<Promise<void>>(Promise.resolve());
   const idleHoldRef = useRef(0);
 
-  const scatter = useCallback((list: string[], area: { w: number; h: number; dockH: number }): TileLayout[] => {
-    const ground = groundRef.current;
-    if (!ground) return [];
+  const scatter = useCallback((list: string[], world: WorldSize): TileLayout[] => {
+    const worldEl = worldRef.current;
+    if (!worldEl) return [];
 
     const byName = new Map(
-      Array.from(ground.querySelectorAll<HTMLElement>(".ticket")).map((el) => [
+      Array.from(worldEl.querySelectorAll<HTMLElement>(".ticket")).map((el) => [
         el.dataset.name ?? "",
         el,
       ]),
@@ -90,12 +117,12 @@ export default function App() {
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       const bounds: Area = {
-        minX: MARGIN,
-        minY: MARGIN,
-        maxX: area.w - MARGIN - w,
-        maxY: area.h - area.dockH - MARGIN - h,
+        minX: WORLD_MARGIN,
+        minY: WORLD_MARGIN,
+        maxX: world.w - WORLD_MARGIN - w,
+        maxY: world.h - WORLD_MARGIN - h,
       };
-      const spot = findSpot(w, h, placed, bounds, GAP, Math.random);
+      const spot = findSpot(w, h, placed, bounds, TILE_GAP, Math.random);
       const x = spot.ok ? spot.x : bounds.minX;
       const y = spot.ok ? spot.y : bounds.minY;
 
@@ -107,90 +134,30 @@ export default function App() {
   }, []);
 
   useLayoutEffect(() => {
-    const ground = groundRef.current;
-    const dock = dockRef.current;
-    if (!ground || !dock) return;
-
-    const update = () => {
-      const next = {
-        w: ground.clientWidth,
-        h: ground.clientHeight,
-        dockH: dock.getBoundingClientRect().height || 80,
-      };
-      // Bail out when the numbers are unchanged: the dock width changes when the
-      // button label switches, and re-scattering on that would move the winner
-      // under the cat after a draw.
-      setSize((prev) =>
-        prev.w === next.w && prev.h === next.h && prev.dockH === next.dockH ? prev : next,
-      );
-    };
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(ground);
-    observer.observe(dock);
-    return () => observer.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (size.w <= 0 || size.h <= 0) return;
     if (names.length === 0) {
       setTiles([]);
       return;
     }
-    setTiles(scatter(names, size));
-  }, [names, size, scatter]);
+    setTiles(scatter(names, world));
+  }, [names, world, scatter]);
 
-  const areaFor = useCallback((w: number, h: number): Area => {
-    const ground = groundRef.current;
-    const dock = dockRef.current;
-    if (!ground || !dock) {
-      return { minX: MARGIN, minY: MARGIN, maxX: w, maxY: h };
-    }
-    return {
-      minX: MARGIN,
-      minY: MARGIN,
-      maxX: ground.clientWidth - MARGIN - w,
-      maxY: ground.clientHeight - dock.getBoundingClientRect().height - MARGIN - h,
-    };
-  }, []);
+  const areaFor = useCallback(
+    (w: number, h: number): Area => ({
+      minX: WORLD_MARGIN,
+      minY: WORLD_MARGIN,
+      maxX: world.w - WORLD_MARGIN - w,
+      maxY: world.h - WORLD_MARGIN - h,
+    }),
+    [world],
+  );
 
   const freeSpot = useCallback(
     (w: number, h: number): Point | null => {
       const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
-      const spot = findSpot(w, h, placed, areaFor(w, h), GAP, Math.random);
+      const spot = findSpot(w, h, placed, areaFor(w, h), TILE_GAP, Math.random);
       return spot.ok ? { x: spot.x, y: spot.y } : null;
     },
     [tiles, areaFor],
-  );
-
-  // A clear spot near the bottom, so the cat can present the winner below the card.
-  const presentationSpot = useCallback(
-    (w: number, h: number): Point | null => {
-      const ground = groundRef.current;
-      const dock = dockRef.current;
-      if (!ground || !dock) return null;
-
-      const dockH = dock.getBoundingClientRect().height || 80;
-      const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
-      const maxX = ground.clientWidth - MARGIN - w;
-      const maxY = ground.clientHeight - dockH - MARGIN - h;
-      const candidates: Point[] = [
-        { x: (ground.clientWidth - w) / 2, y: maxY },
-        { x: (ground.clientWidth - w) / 2, y: MARGIN },
-        { x: MARGIN, y: (ground.clientHeight - dockH - h) / 2 },
-        { x: maxX, y: (ground.clientHeight - dockH - h) / 2 },
-      ];
-
-      for (const point of candidates) {
-        if (point.x < MARGIN || point.y < MARGIN || point.x > maxX || point.y > maxY) continue;
-        const rect: Rect = { x: point.x, y: point.y, w, h };
-        if (!placed.some((p) => overlaps(rect, p, GAP))) return point;
-      }
-
-      return freeSpot(w, h);
-    },
-    [tiles, freeSpot],
   );
 
   const cancelCat = useCallback(() => {
@@ -202,87 +169,116 @@ export default function App() {
     resolve?.();
   }, []);
 
-  const moveCat = useCallback(
-    (target: Point, opts: { jump?: boolean; duration?: number } = {}): Promise<void> => {
-      const cat = catRef.current;
-      if (!cat) return Promise.resolve();
+  const moveCat = useCallback((target: Point): Promise<void> => {
+    const cat = catRef.current;
+    if (!cat) return Promise.resolve();
 
-      const w = cat.offsetWidth || 110;
-      const h = cat.offsetHeight || 92;
-      catSize.current = { w, h };
+    const w = cat.offsetWidth || CAT_WIDTH;
+    const h = cat.offsetHeight || CAT_HEIGHT;
+    catSize.current = { w, h };
 
-      const bounds = areaFor(w, h);
-      const end: Point = {
-        x: clamp(target.x, bounds.minX, Math.max(bounds.minX, bounds.maxX)),
-        y: clamp(target.y, bounds.minY, Math.max(bounds.minY, bounds.maxY)),
+    const startCenter: Point = {
+      x: catPos.current.x + w / 2,
+      y: catPos.current.y + h / 2,
+    };
+    const bounds = {
+      minX: WORLD_MARGIN + w / 2,
+      minY: WORLD_MARGIN + h / 2,
+      maxX: world.w - WORLD_MARGIN - w / 2,
+      maxY: world.h - WORLD_MARGIN - h / 2,
+    };
+    const end: Point = {
+      x: clamp(target.x, bounds.minX, Math.max(bounds.minX, bounds.maxX)),
+      y: clamp(target.y, bounds.minY, Math.max(bounds.minY, bounds.maxY)),
+    };
+
+    cat.classList.remove("is-flipped");
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      catPos.current = { x: end.x - w / 2, y: end.y - h / 2 };
+      cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
+      return Promise.resolve();
+    }
+
+    const path = findPath(startCenter, end, blockedGrid) ?? [startCenter, end];
+    path[0] = { ...startCenter };
+    path[path.length - 1] = { ...end };
+
+    let distance = 0;
+    for (let i = 1; i < path.length; i += 1) {
+      distance += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    }
+
+    const place = (center: Point) => {
+      catPos.current = { x: center.x - w / 2, y: center.y - h / 2 };
+      cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
+    };
+
+    if (distance < 1) {
+      place(end);
+      return Promise.resolve();
+    }
+
+    const duration = Math.min(8000, Math.max(500, distance / CAT_SPEED));
+
+    return new Promise<void>((resolve) => {
+      cancelAnimationFrame(catRafRef.current);
+      window.clearTimeout(catTimerRef.current);
+      cat.classList.remove("is-walking", "is-jumping");
+      cat.classList.add("is-walking");
+
+      const started = performance.now();
+      let settled = false;
+
+      const pointAt = (traveled: number): Point => {
+        let remaining = traveled;
+        for (let i = 1; i < path.length; i += 1) {
+          const a = path[i - 1];
+          const b = path[i];
+          const length = Math.hypot(b.x - a.x, b.y - a.y);
+          if (remaining <= length || i === path.length - 1) {
+            const t = length === 0 ? 0 : Math.min(1, remaining / length);
+            return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+          }
+          remaining -= length;
+        }
+        return path[path.length - 1];
       };
-      const start = { ...catPos.current };
-      // The cat stays left of each ticket, looking right at the name.
-      cat.classList.remove("is-flipped");
-      const dist = Math.hypot(end.x - start.x, end.y - start.y);
 
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        catPos.current = end;
-        cat.style.transform = `translate3d(${end.x}px, ${end.y}px, 0)`;
-        return Promise.resolve();
-      }
-
-      const jump = false;
-      const duration = opts.duration ?? (jump ? 980 : Math.min(1400, Math.max(750, dist * 1.6)));
-
-      return new Promise<void>((resolve) => {
-        cancelAnimationFrame(catRafRef.current);
+      const finish = () => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(catTimerRef.current);
         cat.classList.remove("is-walking", "is-jumping");
-        cat.classList.add(jump ? "is-jumping" : "is-walking");
+        place(end);
+        catResolveRef.current = null;
+        resolve();
+      };
 
-        const started = performance.now();
-        const arc = Math.min(170, 70 + dist * 0.5);
-        let settled = false;
+      const step = (now: number) => {
+        const t = Math.min(1, (now - started) / duration);
+        const pos = pointAt(distance * t);
+        place(pos);
 
-        const finish = () => {
-          if (settled) return;
-          settled = true;
-          window.clearTimeout(catTimerRef.current);
-          cat.classList.remove("is-walking", "is-jumping");
-          catPos.current = end;
-          cat.style.transform = `translate3d(${end.x}px, ${end.y}px, 0)`;
-          catResolveRef.current = null;
-          resolve();
-        };
+        if (t < 1) {
+          catRafRef.current = requestAnimationFrame(step);
+        } else {
+          cancelAnimationFrame(catRafRef.current);
+          finish();
+        }
+      };
 
-        const step = (now: number) => {
-          const t = Math.min(1, (now - started) / duration);
-          const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-          const x = start.x + (end.x - start.x) * eased;
-          const baseY = start.y + (end.y - start.y) * eased;
-          const y = jump ? baseY - Math.sin(Math.PI * t) * arc : baseY;
-
-          catPos.current = { x, y };
-          cat.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-
-          if (t < 1) {
-            catRafRef.current = requestAnimationFrame(step);
-          } else {
-            cancelAnimationFrame(catRafRef.current);
-            finish();
-          }
-        };
-
-        catResolveRef.current = resolve;
-        catRafRef.current = requestAnimationFrame(step);
-        // Safety net: if the browser throttles frames (hidden/background tab),
-        // still finish the move on time so a draw cannot hang.
-        catTimerRef.current = window.setTimeout(finish, duration + 150);
-      });
-    },
-    [areaFor],
-  );
+      catResolveRef.current = resolve;
+      catRafRef.current = requestAnimationFrame(step);
+      // Safety net: if the browser throttles frames, still finish the move.
+      catTimerRef.current = window.setTimeout(finish, duration + 150);
+    });
+  }, [blockedGrid, world]);
 
   // Serialize cat moves so an idle wander can never interrupt or cancel a draw.
   const runCatMove = useCallback(
-    (target: Point, opts?: { jump?: boolean; duration?: number }) => {
-      const run = catQueueRef.current.then(() => moveCat(target, opts));
+    (target: Point) => {
+      const run = catQueueRef.current.then(() => moveCat(target));
       catQueueRef.current = run.then(
         () => undefined,
         () => undefined,
@@ -294,12 +290,12 @@ export default function App() {
 
   // Keep the cat out of the way of a fresh layout, but never snap it during a draw.
   useLayoutEffect(() => {
-    if (tiles.length === 0 || size.w <= 0) return;
+    if (tiles.length === 0 || world.w <= 0) return;
     const cat = catRef.current;
     if (!cat) return;
 
-    const w = cat.offsetWidth || 160;
-    const h = cat.offsetHeight || 160;
+    const w = cat.offsetWidth || CAT_WIDTH;
+    const h = cat.offsetHeight || CAT_HEIGHT;
     catSize.current = { w, h };
 
     const point = freeSpot(w, h);
@@ -307,7 +303,7 @@ export default function App() {
 
     catPos.current = point;
     cat.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
-  }, [tiles, size, freeSpot]);
+  }, [tiles, world, freeSpot]);
 
   // Idle wandering: calm and occasional.
   useEffect(() => {
@@ -321,11 +317,11 @@ export default function App() {
       if (!busyRef.current) {
         const cat = catRef.current;
         if (cat) {
-          const w = cat.offsetWidth || 160;
-          const h = cat.offsetHeight || 160;
+          const w = cat.offsetWidth || CAT_WIDTH;
+          const h = cat.offsetHeight || CAT_HEIGHT;
           const spot = freeSpot(w, h);
           if (spot) {
-            void runCatMove(spot, { jump: Math.random() < 0.45 });
+            void runCatMove(spot);
           }
         }
       }
@@ -335,6 +331,62 @@ export default function App() {
     timer = window.setTimeout(tick, 14000 + Math.random() * 8000);
     return () => window.clearTimeout(timer);
   }, [freeSpot, runCatMove]);
+
+  // Keep the map centered on the cat, with a little smoothing so panning feels
+  // attached to the cat instead of lagging behind it.
+  useEffect(() => {
+    const worldEl = worldRef.current;
+    if (!worldEl) return;
+
+    let frame = 0;
+    let last = performance.now();
+    let cameraX = 0;
+    let cameraY = 0;
+    let initialized = false;
+
+    const loop = (now: number) => {
+      const dt = Math.min(50, now - last);
+      last = now;
+      const cat = catRef.current;
+
+      if (cat) {
+        const w = cat.offsetWidth || CAT_WIDTH;
+        const h = cat.offsetHeight || CAT_HEIGHT;
+        const viewportW = window.innerWidth;
+        const viewportH = window.innerHeight;
+        const focusX = viewportW / 2;
+        const focusY = viewportH * 0.44;
+        const centerX = catPos.current.x + w / 2;
+        const centerY = catPos.current.y + h / 2;
+
+        let desiredX = focusX - centerX;
+        let desiredY = focusY - centerY;
+
+        if (world.w > viewportW) desiredX = clamp(desiredX, viewportW - world.w, 0);
+        else desiredX = (viewportW - world.w) / 2;
+
+        if (world.h > viewportH) desiredY = clamp(desiredY, viewportH - world.h, 0);
+        else desiredY = (viewportH - world.h) / 2;
+
+        if (!initialized) {
+          cameraX = desiredX;
+          cameraY = desiredY;
+          initialized = true;
+        } else {
+          const k = 1 - Math.pow(0.001, dt / 1000);
+          cameraX += (desiredX - cameraX) * k;
+          cameraY += (desiredY - cameraY) * k;
+        }
+
+        worldEl.style.transform = `translate3d(${cameraX}px, ${cameraY}px, 0)`;
+      }
+
+      frame = requestAnimationFrame(loop);
+    };
+
+    frame = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(frame);
+  }, [world]);
 
   const draw = useCallback(async () => {
     if (busyRef.current || names.length === 0) return;
@@ -360,46 +412,58 @@ export default function App() {
       return;
     }
 
-    // Visit every name (capped for very large lists), with the winner last.
+    // Visit as many names as the timer allows, with the winner last.
+    const obstacles = tiles.map((tile) => ({
+      x: tile.x,
+      y: tile.y,
+      w: tile.w,
+      h: tile.h,
+    }));
+    const catW = cat?.offsetWidth || CAT_WIDTH;
+    const catH = cat?.offsetHeight || CAT_HEIGHT;
+    catSize.current = { w: catW, h: catH };
+
+    const deadline = performance.now() + drawSeconds * 1000;
     const pool = names.filter((n) => n !== winnerName);
     for (let i = pool.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-    const tour = pool.slice(0, MAX_TOUR - 1).concat(winnerName);
+    const tour = pool.concat(winnerName);
+    let lastVisited: string | null = null;
 
     for (const name of tour) {
       if (id !== drawIdRef.current) return;
+      if (performance.now() >= deadline) break;
 
       const tile = tiles.find((t) => t.name === name);
       if (!tile) continue;
 
-      const catW = cat?.offsetWidth || 84;
-      const catH = cat?.offsetHeight || 70;
-      catSize.current = { w: catW, h: catH };
+      const target = findCatTarget(tile, obstacles, catW, catH, world);
+      if (!target) continue;
 
-      // Stop above the name so the ticket stays readable.
-      const aboveY = Math.max(8, tile.y - catH - 8);
-      await runCatMove(
-        {
-          x: tile.x + tile.w / 2 - catW / 2,
-          y: aboveY,
-        },
-        { duration: 1100 },
-      );
+      await runCatMove(target);
 
       if (id !== drawIdRef.current) return;
-      // Pause on the name so the stop reads as a visit, not a fly-by.
+      if (performance.now() >= deadline) break;
+
       setHighlighted(name);
-      await sleep(1200);
+      lastVisited = name;
+      await sleep(Math.min(VISIT_LINGER, Math.max(0, deadline - performance.now())));
     }
 
     if (id !== drawIdRef.current) return;
 
-    // Bite the winner, then move the cat to a front spot for the reveal.
+    if (lastVisited !== winnerName) {
+      const winnerTarget = findCatTarget(winnerTile, obstacles, catW, catH, world);
+      if (winnerTarget) await runCatMove(winnerTarget);
+      if (id !== drawIdRef.current) return;
+    }
+
+    // Bite the winner, then reveal the card.
     cat?.classList.remove("is-flipped");
     setBitingName(winnerName);
-    await sleep(650);
+    await sleep(DRAW_CARD_LINGER);
     if (id !== drawIdRef.current) return;
 
     setBitingName(null);
@@ -410,7 +474,7 @@ export default function App() {
     idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
     setBusy(false);
-  }, [names, tiles, confetti]);
+  }, [names, tiles, world, confetti, drawSeconds]);
 
   const addName = useCallback(
     (raw: string): boolean => {
@@ -451,11 +515,11 @@ export default function App() {
     cancelCat();
     const cat = catRef.current;
     if (cat) {
-      cat.style.width = "110px";
-      cat.style.height = "92px";
+      cat.style.width = "84px";
+      cat.style.height = "70px";
       cat.classList.remove("is-flipped");
     }
-    catSize.current = { w: 110, h: 92 };
+    catSize.current = { w: CAT_WIDTH, h: CAT_HEIGHT };
     setWinner(null);
     setShowCard(false);
     setHighlighted(null);
@@ -494,22 +558,28 @@ export default function App() {
 
   return (
     <>
-      <main id="ground" ref={groundRef} aria-label="Raffle tickets scattered on the ground">
-        {names.map((name) => (
-          <Ticket
-            key={name}
-            name={name}
-            layout={layoutByName.get(name) ?? null}
-            isWinner={winner === name}
-            isHighlighted={highlighted === name}
-            isBiting={bitingName === name}
-          />
-        ))}
+      <main id="ground" aria-label="Names scattered across a map">
         <div
-          ref={catRef}
-          className={`cat${showCard ? " is-hidden" : ""}${bitingName ? " is-biting" : ""}`}
+          ref={worldRef}
+          className="world"
+          style={{ width: world.w, height: world.h }}
         >
-          <CatArt />
+          {names.map((name) => (
+            <Ticket
+              key={name}
+              name={name}
+              layout={layoutByName.get(name) ?? null}
+              isWinner={winner === name}
+              isHighlighted={highlighted === name}
+              isBiting={bitingName === name}
+            />
+          ))}
+          <div
+            ref={catRef}
+            className={`cat${showCard ? " is-hidden" : ""}${bitingName ? " is-biting" : ""}`}
+          >
+            <CatArt />
+          </div>
         </div>
       </main>
 
@@ -517,6 +587,8 @@ export default function App() {
       <Dock
         count={names.length}
         busy={busy}
+        drawSeconds={drawSeconds}
+        onDrawSecondsChange={setDrawSeconds}
         onAdd={addName}
         onDraw={() => void draw()}
         onReset={reset}
