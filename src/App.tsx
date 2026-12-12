@@ -11,7 +11,7 @@ import {
   buildBlockedGrid,
   findCatTarget,
   findPath,
-  worldSizeFor,
+  smoothPath,
   type Point,
   type WorldSize,
 } from "./map";
@@ -65,14 +65,15 @@ function confetti(): void {
 
 export default function App() {
   const [names, setNames] = useState<string[]>(loadNames);
-  const world = useMemo(() => worldSizeFor(names), [names]);
   const [tiles, setTiles] = useState<TileLayout[]>([]);
+  const [world, setWorld] = useState<WorldSize>({ w: 0, h: 0 });
   const [winner, setWinner] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [bitingName, setBitingName] = useState<string | null>(null);
   const [showCard, setShowCard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [drawSeconds, setDrawSeconds] = useState(30);
+  const [groundBottom, setGroundBottom] = useState(0);
 
   const obstacles = useMemo(
     () => tiles.map((tile) => ({ x: tile.x, y: tile.y, w: tile.w, h: tile.h })),
@@ -84,6 +85,7 @@ export default function App() {
   );
 
   const dockRef = useRef<HTMLDivElement>(null);
+  const groundRef = useRef<HTMLElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const catRef = useRef<HTMLDivElement>(null);
   const catPos = useRef<Point>({ x: 0, y: 0 });
@@ -96,50 +98,101 @@ export default function App() {
   const catQueueRef = useRef<Promise<void>>(Promise.resolve());
   const idleHoldRef = useRef(0);
 
-  const scatter = useCallback((list: string[], world: WorldSize): TileLayout[] => {
-    const worldEl = worldRef.current;
-    if (!worldEl) return [];
+  const planScatter = useCallback(
+    (list: string[], world: WorldSize): { layouts: TileLayout[]; ok: boolean } => {
+      const worldEl = worldRef.current;
+      if (!worldEl) return { layouts: [], ok: false };
 
-    const byName = new Map(
-      Array.from(worldEl.querySelectorAll<HTMLElement>(".ticket")).map((el) => [
-        el.dataset.name ?? "",
-        el,
-      ]),
-    );
+      const byName = new Map(
+        Array.from(worldEl.querySelectorAll<HTMLElement>(".ticket")).map((el) => [
+          el.dataset.name ?? "",
+          el,
+        ]),
+      );
 
-    const placed: Rect[] = [];
-    const out: TileLayout[] = [];
+      const placed: Rect[] = [];
+      const out: TileLayout[] = [];
+      let ok = true;
 
-    for (const name of list) {
-      const el = byName.get(name);
-      if (!el) continue;
+      for (const name of list) {
+        const el = byName.get(name);
+        if (!el) continue;
 
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
-      const bounds: Area = {
-        minX: WORLD_MARGIN,
-        minY: WORLD_MARGIN,
-        maxX: world.w - WORLD_MARGIN - w,
-        maxY: world.h - WORLD_MARGIN - h,
-      };
-      const spot = findSpot(w, h, placed, bounds, TILE_GAP, Math.random);
-      const x = spot.ok ? spot.x : bounds.minX;
-      const y = spot.ok ? spot.y : bounds.minY;
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        const bounds: Area = {
+          minX: WORLD_MARGIN,
+          minY: WORLD_MARGIN,
+          maxX: world.w - WORLD_MARGIN - w,
+          maxY: world.h - WORLD_MARGIN - h,
+        };
+        const spot = findSpot(w, h, placed, bounds, TILE_GAP, Math.random);
+        if (!spot.ok) ok = false;
+        const x = spot.ok ? spot.x : bounds.minX;
+        const y = spot.ok ? spot.y : bounds.minY;
 
-      placed.push({ x, y, w, h });
-      out.push({ name, x, y, w, h });
-    }
+        placed.push({ x, y, w, h });
+        out.push({ name, x, y, w, h });
+      }
 
-    return out;
-  }, []);
+      return { layouts: out, ok };
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     if (names.length === 0) {
       setTiles([]);
+      setWorld({ w: 0, h: 0 });
       return;
     }
-    setTiles(scatter(names, world));
-  }, [names, world, scatter]);
+    const ground = groundRef.current;
+    if (!ground) return;
+
+    const baseW = Math.max(320, ground.clientWidth);
+    const baseH = Math.max(240, groundBottom || ground.clientHeight);
+    const sizes: WorldSize[] = [];
+    let w = baseW;
+    let h = baseH;
+    for (let i = 0; i < 8; i += 1) {
+      sizes.push({ w, h });
+      w = Math.round(w * 1.5);
+      h = Math.round(h * 1.5);
+    }
+
+    let chosen: WorldSize | null = null;
+    let fallback: { layouts: TileLayout[]; ok: boolean } | null = null;
+    for (const size of sizes) {
+      const result = planScatter(names, size);
+      fallback = result;
+      if (result.ok) {
+        chosen = size;
+        setTiles(result.layouts);
+        setWorld(size);
+        return;
+      }
+    }
+    if (fallback) {
+      const last = sizes[sizes.length - 1];
+      setWorld(last);
+      setTiles(fallback.layouts);
+    }
+  }, [names, planScatter, groundBottom]);
+
+  useLayoutEffect(() => {
+    const ground = groundRef.current;
+    const dock = dockRef.current;
+    if (!ground || !dock) return;
+    const update = () => {
+      const top = dock.getBoundingClientRect().top;
+      ground.style.bottom = `${window.innerHeight - top}px`;
+      setGroundBottom(top);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
 
   const areaFor = useCallback(
     (w: number, h: number): Area => ({
@@ -203,10 +256,18 @@ export default function App() {
     const path = findPath(startCenter, end, blockedGrid) ?? [startCenter, end];
     path[0] = { ...startCenter };
     path[path.length - 1] = { ...end };
+    const smoothedPath = smoothPath(
+      path,
+      obstacles,
+      w,
+      h,
+      TILE_GAP,
+    );
+    const route = smoothedPath.length > 1 ? smoothedPath : path;
 
     let distance = 0;
-    for (let i = 1; i < path.length; i += 1) {
-      distance += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    for (let i = 1; i < route.length; i += 1) {
+      distance += Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
     }
 
     const place = (center: Point) => {
@@ -232,17 +293,17 @@ export default function App() {
 
       const pointAt = (traveled: number): Point => {
         let remaining = traveled;
-        for (let i = 1; i < path.length; i += 1) {
-          const a = path[i - 1];
-          const b = path[i];
+        for (let i = 1; i < route.length; i += 1) {
+          const a = route[i - 1];
+          const b = route[i];
           const length = Math.hypot(b.x - a.x, b.y - a.y);
-          if (remaining <= length || i === path.length - 1) {
+          if (remaining <= length || i === route.length - 1) {
             const t = length === 0 ? 0 : Math.min(1, remaining / length);
             return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
           }
           remaining -= length;
         }
-        return path[path.length - 1];
+        return route[route.length - 1];
       };
 
       const finish = () => {
@@ -273,7 +334,7 @@ export default function App() {
       // Safety net: if the browser throttles frames, still finish the move.
       catTimerRef.current = window.setTimeout(finish, duration + 150);
     });
-  }, [blockedGrid, world]);
+  }, [blockedGrid, world, obstacles]);
 
   // Serialize cat moves so an idle wander can never interrupt or cancel a draw.
   const runCatMove = useCallback(
@@ -352,8 +413,9 @@ export default function App() {
       if (cat) {
         const w = cat.offsetWidth || CAT_WIDTH;
         const h = cat.offsetHeight || CAT_HEIGHT;
-        const viewportW = window.innerWidth;
-        const viewportH = window.innerHeight;
+        const ground = groundRef.current;
+        const viewportW = ground?.clientWidth || window.innerWidth;
+        const viewportH = ground?.clientHeight || window.innerHeight;
         const focusX = viewportW / 2;
         const focusY = viewportH * 0.44;
         const centerX = catPos.current.x + w / 2;
@@ -558,7 +620,11 @@ export default function App() {
 
   return (
     <>
-      <main id="ground" aria-label="Names scattered across a map">
+      <main
+        id="ground"
+        ref={groundRef}
+        aria-label="Names scattered across a map"
+      >
         <div
           ref={worldRef}
           className="world"

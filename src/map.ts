@@ -114,15 +114,23 @@ export function buildBlockedGrid(
   const cols = Math.max(1, Math.ceil(world.w / gridSize));
   const rows = Math.max(1, Math.ceil(world.h / gridSize));
   const blocked = new Uint8Array(cols * rows);
+  const padX = catW / 2 + gap;
+  const padY = catH / 2 + gap;
 
   for (let gy = 0; gy < rows; gy += 1) {
     for (let gx = 0; gx < cols; gx += 1) {
-      const cx = gx * gridSize + gridSize / 2;
-      const cy = gy * gridSize + gridSize / 2;
-      const box = boxAt(cx, cy, catW, catH);
+      // Block the whole cell if it touches the cat's inflated footprint. A
+      // center-only test can let a two-cell path cut through a ticket corner.
+      const cell = { x: gx * gridSize, y: gy * gridSize, w: gridSize, h: gridSize };
       let blockedCell = false;
       for (const obstacle of obstacles) {
-        if (overlaps(box, obstacle, gap)) {
+        const inflated = {
+          x: obstacle.x - padX,
+          y: obstacle.y - padY,
+          w: obstacle.w + padX * 2,
+          h: obstacle.h + padY * 2,
+        };
+        if (overlaps(cell, inflated, 0)) {
           blockedCell = true;
           break;
         }
@@ -270,4 +278,74 @@ export function findPath(
   }
 
   return cells;
+}
+
+function segmentIntersectsRect(a: Point, b: Point, rect: Rect): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const p = [-dx, dx, -dy, dy];
+  const q = [
+    a.x - rect.x,
+    rect.x + rect.w - a.x,
+    a.y - rect.y,
+    rect.y + rect.h - a.y,
+  ];
+
+  for (let i = 0; i < 4; i += 1) {
+    if (p[i] === 0) {
+      if (q[i] < 0) return false;
+      continue;
+    }
+    const t = q[i] / p[i];
+    if (p[i] < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+
+  return t0 <= t1;
+}
+
+// Remove grid stair-steps by jumping straight between path points when the
+// line stays clear of every ticket (inflated by the cat body plus the gap).
+export function smoothPath(
+  points: readonly Point[],
+  obstacles: readonly Rect[],
+  catW: number,
+  catH: number,
+  gap: number,
+): Point[] {
+  if (points.length <= 2) return points.map((point) => ({ ...point }));
+
+  const padX = catW / 2 + gap;
+  const padY = catH / 2 + gap;
+  const clear = (a: Point, b: Point): boolean =>
+    !obstacles.some((obstacle) =>
+      segmentIntersectsRect(a, b, {
+        x: obstacle.x - padX,
+        y: obstacle.y - padY,
+        w: obstacle.w + padX * 2,
+        h: obstacle.h + padY * 2,
+      }),
+    );
+
+  const smoothed: Point[] = [{ ...points[0] }];
+  let current = 0;
+  while (current < points.length - 1) {
+    let farthest = current + 1;
+    for (let i = points.length - 1; i > current; i -= 1) {
+      if (clear(points[current], points[i])) {
+        farthest = i;
+        break;
+      }
+    }
+    smoothed.push({ ...points[farthest] });
+    current = farthest;
+  }
+  return smoothed;
 }
