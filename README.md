@@ -29,8 +29,8 @@ from `main` via `.github/workflows/deploy.yml`.
 ## Use
 
 - **Draw winner** (or press `Space`): the cat walks from name to name,
-  visiting every name (about 12 seconds for 12 names), then lands on the winning
-  ticket and bites it. A winner card and confetti show the winner.
+  visiting every name (roughly 25–35 seconds for 12 names), then lands on
+  the winning ticket and bites it. A winner card and confetti show the winner.
 - The cat sits behind each ticket (ticket in front, name readable), about 1.6x
   the ticket width, so its head and legs peek around the name.
 - **Add a name**: adds it to the board and saves it in that browser's
