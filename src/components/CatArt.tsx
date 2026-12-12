@@ -34,20 +34,27 @@ export function CatArt() {
       </g>
 
       <g className="head">
-        <path className="ear ear-left" d="M176 58 164 18 206 44Z" fill="#ffb46b" />
-        <path d="M180 54 172 32 200 46Z" fill="#ff9db0" />
-        <ellipse cx="190" cy="86" rx="42" ry="40" fill="#ffb46b" />
-        <ellipse cx="214" cy="100" rx="18" ry="15" fill="#ffe0bd" />
+        <path className="ear ear-left" d="M122 52 110 10 156 38Z" fill="#ffb46b" />
+        <path className="ear ear-right" d="M198 48 212 12 170 40Z" fill="#ffb46b" />
+        <path d="M126 48 118 26 150 42Z" fill="#ff9db0" />
+        <path d="M194 44 202 22 176 40Z" fill="#ff9db0" />
+        <ellipse cx="160" cy="78" rx="50" ry="48" fill="#ffb46b" />
+        <ellipse cx="160" cy="98" rx="30" ry="21" fill="#ffe0bd" />
 
         <g className="eye eye-left">
-          <circle cx="202" cy="78" r="12" fill="#ffffff" />
-          <circle className="pupil" cx="204" cy="78" r="6.5" fill="#2b1a12" />
-          <circle cx="201" cy="75" r="2.2" fill="#ffffff" />
+          <circle cx="142" cy="76" r="13" fill="#ffffff" />
+          <circle className="pupil" cx="144" cy="76" r="7" fill="#2b1a12" />
+          <circle cx="141" cy="73" r="2.4" fill="#ffffff" />
+        </g>
+        <g className="eye eye-right">
+          <circle cx="178" cy="76" r="13" fill="#ffffff" />
+          <circle className="pupil" cx="180" cy="76" r="7" fill="#2b1a12" />
+          <circle cx="177" cy="73" r="2.4" fill="#ffffff" />
         </g>
 
-        <path d="M230 94l9 4-9 6z" fill="#ff7b93" />
+        <path d="M146 90h28l-14 12z" fill="#ff7b93" />
         <path
-          d="M232 106c-6 4-12 2-16-2"
+          d="M160 102c-9 7-19 5-24-3M160 102c9 7 19 5 24-3"
           fill="none"
           stroke="#2b1a12"
           strokeWidth="3"
@@ -55,7 +62,7 @@ export function CatArt() {
         />
 
         <g stroke="#2b1a12" strokeWidth="2.4" strokeLinecap="round" opacity=".4">
-          <path d="M226 96 238 90M226 102 238 104M226 108 236 114" />
+          <path d="M134 92 112 86M134 100 112 102M186 92 208 86M186 100 208 102" />
         </g>
       </g>
     </svg>

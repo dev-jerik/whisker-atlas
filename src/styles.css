@@ -206,7 +206,7 @@ body {
   }
 }
 
-/* The cat: a side-view SVG with animated legs, tail, ears and eyes. */
+/* The cat: side-body, front-face SVG with animated legs, tail, ears and eyes. */
 .cat {
   position: absolute;
   top: 0;

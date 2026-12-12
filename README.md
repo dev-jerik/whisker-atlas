@@ -1,9 +1,10 @@
 # Raffle Picker
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
-rectangle sized to fit just that name. A side-view cat walks around the ground
-with animated legs, tail, ears and eyes, sized to each ticket, visits every
-name, lands on the winning ticket and bites it when you draw.
+rectangle sized to fit just that name. A cat with a side-body and front-facing
+face walks around the ground with animated legs, tail, ears and eyes, sized to
+each ticket, visits every name, lands on the winning ticket and bites it when
+you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -43,8 +44,8 @@ from `main` via `.github/workflows/deploy.yml`.
 ## How it's organized
 
 - `src/App.tsx` — board state, scattering, draw sequence, cat movement queue
-- `src/components/CatArt.tsx` — side-view SVG cat with animated legs, tail,
-  ears and eyes
+- `src/components/CatArt.tsx` — side-body, front-face SVG cat with animated
+  legs, tail, ears and eyes
 - `src/components/Ticket.tsx` — ticket box and per-name font sizing
 - `src/components/WinnerCard.tsx` — the big winner reveal card
 - `src/components/Dock.tsx` — add/draw/reset controls
