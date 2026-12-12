@@ -13,12 +13,29 @@ interface TicketProps {
   name: string;
   layout: TileLayout | null;
   isWinner: boolean;
+  isHighlighted?: boolean;
+  isBiting?: boolean;
 }
 
-export function Ticket({ name, layout, isWinner }: TicketProps) {
+export function Ticket({
+  name,
+  layout,
+  isWinner,
+  isHighlighted = false,
+  isBiting = false,
+}: TicketProps) {
+  const className = [
+    "ticket",
+    isWinner ? "is-winner" : "",
+    isHighlighted ? "is-highlighted" : "",
+    isBiting ? "is-biting" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <div
-      className={isWinner ? "ticket is-winner" : "ticket"}
+      className={className}
       data-name={name}
       style={
         layout

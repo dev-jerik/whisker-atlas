@@ -2,8 +2,8 @@
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
 rectangle sized to fit just that name. A cat walks and jumps around the ground
-with animated legs, tail, ears and eyes, then lands on the winning ticket when
-you draw.
+with animated legs, tail, ears and eyes, visits every name, lands on the
+winning ticket and bites it when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -27,9 +27,9 @@ from `main` via `.github/workflows/deploy.yml`.
 
 ## Use
 
-- **Draw winner** (or press `Space`): the cat takes several walking/jumping hops
-  (about 8–10 seconds), then lands on the winning ticket. A banner and confetti
-  show the winner.
+- **Draw winner** (or press `Space`): the cat takes several walking/jumping hops,
+  visiting every name (about 12 seconds for 12 names), then lands on the winning
+  ticket and bites it. A winner card and confetti show the winner.
 - **Add a name**: adds it to the board and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
   list caps at 200 names.
@@ -44,9 +44,10 @@ from `main` via `.github/workflows/deploy.yml`.
 - `src/components/CatArt.tsx` — front-facing SVG cat with animated legs, tail,
   ears and eyes
 - `src/components/Ticket.tsx` — ticket box and per-name font sizing
+- `src/components/WinnerCard.tsx` — the big winner reveal card
 - `src/components/Dock.tsx` — add/draw/reset controls
 - `src/logic.ts` — collision-free placement, picking, font sizing
-- `src/styles.css` — ground, tickets, cat animation, dock, banner
+- `src/styles.css` — ground, tickets, cat animation, dock, winner card
 
 ## Change the sample names
 

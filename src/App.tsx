@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { CatArt } from "./components/CatArt";
 import { Dock } from "./components/Dock";
 import { Ticket, type TileLayout } from "./components/Ticket";
-import { WinnerBanner } from "./components/WinnerBanner";
-import { clamp, findSpot, normalizeNames, pickIndex, type Area, type Rect } from "./logic";
+import { WinnerCard } from "./components/WinnerCard";
+import { clamp, findSpot, normalizeNames, pickIndex, overlaps, type Area, type Rect } from "./logic";
 import { SAMPLE_NAMES } from "./names";
 
 const STORAGE_KEY="***";
 const MAX_NAMES = 200;
+const MAX_TOUR = 24;
 const GAP = 18;
 const MARGIN = 18;
 
@@ -49,6 +50,9 @@ export default function App() {
   const [names, setNames] = useState<string[]>(loadNames);
   const [tiles, setTiles] = useState<TileLayout[]>([]);
   const [winner, setWinner] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const [bitingName, setBitingName] = useState<string | null>(null);
+  const [showCard, setShowCard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [size, setSize] = useState<{ w: number; h: number; dockH: number }>({ w: 0, h: 0, dockH: 0 });
 
@@ -151,11 +155,6 @@ export default function App() {
     };
   }, []);
 
-  const randomPoint = useCallback((area: Area): Point => ({
-    x: area.minX + Math.random() * Math.max(0, area.maxX - area.minX),
-    y: area.minY + Math.random() * Math.max(0, area.maxY - area.minY),
-  }), []);
-
   const freeSpot = useCallback(
     (w: number, h: number): Point | null => {
       const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
@@ -163,6 +162,35 @@ export default function App() {
       return spot.ok ? { x: spot.x, y: spot.y } : null;
     },
     [tiles, areaFor],
+  );
+
+  // A clear spot near the bottom, so the cat can present the winner below the card.
+  const presentationSpot = useCallback(
+    (w: number, h: number): Point | null => {
+      const ground = groundRef.current;
+      const dock = dockRef.current;
+      if (!ground || !dock) return null;
+
+      const dockH = dock.getBoundingClientRect().height || 80;
+      const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
+      const maxX = ground.clientWidth - MARGIN - w;
+      const maxY = ground.clientHeight - dockH - MARGIN - h;
+      const candidates: Point[] = [
+        { x: (ground.clientWidth - w) / 2, y: maxY },
+        { x: (ground.clientWidth - w) / 2, y: MARGIN },
+        { x: MARGIN, y: (ground.clientHeight - dockH - h) / 2 },
+        { x: maxX, y: (ground.clientHeight - dockH - h) / 2 },
+      ];
+
+      for (const point of candidates) {
+        if (point.x < MARGIN || point.y < MARGIN || point.x > maxX || point.y > maxY) continue;
+        const rect: Rect = { x: point.x, y: point.y, w, h };
+        if (!placed.some((p) => overlaps(rect, p, GAP))) return point;
+      }
+
+      return freeSpot(w, h);
+    },
+    [tiles, freeSpot],
   );
 
   const cancelCat = useCallback(() => {
@@ -316,6 +344,10 @@ export default function App() {
     busyRef.current = true;
     setBusy(true);
     setWinner(null);
+    setShowCard(false);
+    setHighlighted(null);
+    setBitingName(null);
+    idleHoldRef.current = 0;
 
     const winnerName = names[pickIndex(names.length)];
     const winnerTile = tiles.find((t) => t.name === winnerName) ?? tiles[0];
@@ -326,45 +358,53 @@ export default function App() {
       return;
     }
 
-    const moves = 6;
+    // Visit every name (capped for very large lists), with the winner last.
+    const pool = names.filter((n) => n !== winnerName);
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const tour = pool.slice(0, MAX_TOUR - 1).concat(winnerName);
 
-    for (let i = 0; i < moves; i += 1) {
+    for (const name of tour) {
       if (id !== drawIdRef.current) return;
 
-      const last = i === moves - 1;
-      let target: Point;
+      const tile = tiles.find((t) => t.name === name);
+      if (!tile) continue;
 
-      if (last) {
-        // Land on the winning ticket itself, not beside it.
-        target = {
-          x: winnerTile.x + winnerTile.w / 2 - catSize.current.w / 2,
-          y: winnerTile.y + winnerTile.h / 2 - catSize.current.h / 2,
-        };
-      } else {
-        const pool = tiles.filter((t) => t.name !== winnerName);
-        const tile = pool[Math.floor(Math.random() * pool.length)] ?? tiles[0];
-        target =
-          Math.random() < 0.75
-            ? {
-                x: tile.x + tile.w / 2 - catSize.current.w / 2,
-                y: tile.y + tile.h / 2 - catSize.current.h / 2,
-              }
-            : randomPoint(areaFor(catSize.current.w, catSize.current.h));
-      }
+      setHighlighted(name);
+      await runCatMove(
+        {
+          x: tile.x + tile.w / 2 - catSize.current.w / 2,
+          y: tile.y + tile.h / 2 - catSize.current.h / 2,
+        },
+        { jump: Math.random() < 0.55, duration: 750 },
+      );
 
-      await runCatMove(target, { jump: Math.random() < (last ? 0.6 : 0.45) });
+      if (id !== drawIdRef.current) return;
+      await sleep(120);
     }
 
     if (id !== drawIdRef.current) return;
-    await sleep(450);
+
+    // Bite the winner, then move the cat to a front spot for the reveal.
+    setBitingName(winnerName);
+    await sleep(650);
     if (id !== drawIdRef.current) return;
 
+    const spot = presentationSpot(catSize.current.w, catSize.current.h);
+    if (spot) await runCatMove(spot, { jump: true, duration: 700 });
+    if (id !== drawIdRef.current) return;
+
+    setBitingName(null);
+    setHighlighted(null);
     setWinner(winnerName);
+    setShowCard(true);
     confetti();
-    idleHoldRef.current = Date.now() + 8000;
+    idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
     setBusy(false);
-  }, [names, tiles, runCatMove, areaFor, randomPoint]);
+  }, [names, tiles, runCatMove, presentationSpot]);
 
   const addName = useCallback(
     (raw: string): boolean => {
@@ -404,6 +444,10 @@ export default function App() {
     setBusy(false);
     cancelCat();
     setWinner(null);
+    setShowCard(false);
+    setHighlighted(null);
+    setBitingName(null);
+    idleHoldRef.current = 0;
     setNames(SAMPLE_NAMES.slice());
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -444,14 +488,16 @@ export default function App() {
             name={name}
             layout={layoutByName.get(name) ?? null}
             isWinner={winner === name}
+            isHighlighted={highlighted === name}
+            isBiting={bitingName === name}
           />
         ))}
-        <div ref={catRef} className="cat">
+        <div ref={catRef} className={bitingName ? "cat is-biting" : "cat"}>
           <CatArt />
         </div>
       </main>
 
-      <WinnerBanner name={winner} />
+      {showCard && winner && <WinnerCard name={winner} />}
       <Dock
         count={names.length}
         busy={busy}
