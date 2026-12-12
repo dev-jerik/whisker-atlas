@@ -34,27 +34,27 @@ export function CatArt() {
       </g>
 
       <g className="head">
-        <path className="ear ear-left" d="M122 52 110 10 156 38Z" fill="#ffb46b" />
-        <path className="ear ear-right" d="M198 48 212 12 170 40Z" fill="#ffb46b" />
-        <path d="M126 48 118 26 150 42Z" fill="#ff9db0" />
-        <path d="M194 44 202 22 176 40Z" fill="#ff9db0" />
-        <ellipse cx="160" cy="78" rx="50" ry="48" fill="#ffb46b" />
-        <ellipse cx="160" cy="98" rx="30" ry="21" fill="#ffe0bd" />
+        <path className="ear ear-left" d="M95 46 84 6 130 32Z" fill="#ffb46b" />
+        <path className="ear ear-right" d="M155 42 166 8 120 34Z" fill="#ffb46b" />
+        <path d="M99 42 92 20 126 36Z" fill="#ff9db0" />
+        <path d="M151 38 158 18 128 34Z" fill="#ff9db0" />
+        <ellipse cx="125" cy="74" rx="50" ry="48" fill="#ffb46b" />
+        <ellipse cx="125" cy="92" rx="28" ry="20" fill="#ffe0bd" />
 
         <g className="eye eye-left">
-          <circle cx="142" cy="76" r="13" fill="#ffffff" />
-          <circle className="pupil" cx="144" cy="76" r="7" fill="#2b1a12" />
-          <circle cx="141" cy="73" r="2.4" fill="#ffffff" />
+          <circle cx="103" cy="72" r="13" fill="#ffffff" />
+          <circle className="pupil" cx="105" cy="72" r="7" fill="#2b1a12" />
+          <circle cx="102" cy="69" r="2.4" fill="#ffffff" />
         </g>
         <g className="eye eye-right">
-          <circle cx="178" cy="76" r="13" fill="#ffffff" />
-          <circle className="pupil" cx="180" cy="76" r="7" fill="#2b1a12" />
-          <circle cx="177" cy="73" r="2.4" fill="#ffffff" />
+          <circle cx="147" cy="72" r="13" fill="#ffffff" />
+          <circle className="pupil" cx="149" cy="72" r="7" fill="#2b1a12" />
+          <circle cx="146" cy="69" r="2.4" fill="#ffffff" />
         </g>
 
-        <path d="M146 90h28l-14 12z" fill="#ff7b93" />
+        <path d="M111 84h28l-14 12z" fill="#ff7b93" />
         <path
-          d="M160 102c-9 7-19 5-24-3M160 102c9 7 19 5 24-3"
+          d="M125 96c-9 7-19 5-24-3M125 96c9 7 19 5 24-3"
           fill="none"
           stroke="#2b1a12"
           strokeWidth="3"
@@ -62,7 +62,7 @@ export function CatArt() {
         />
 
         <g stroke="#2b1a12" strokeWidth="2.4" strokeLinecap="round" opacity=".4">
-          <path d="M134 92 112 86M134 100 112 102M186 92 208 86M186 100 208 102" />
+          <path d="M113 86 91 80M113 94 91 96M137 86 159 80M137 94 159 96" />
         </g>
       </g>
     </svg>
