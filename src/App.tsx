@@ -292,7 +292,7 @@ export default function App() {
     [moveCat],
   );
 
-  // Keep the cat tucked into the top-right corner, out of the ticket grid.
+  // Keep the cat out of the way of a fresh layout, but never snap it during a draw.
   useLayoutEffect(() => {
     if (tiles.length === 0 || size.w <= 0) return;
     const cat = catRef.current;
@@ -302,24 +302,45 @@ export default function App() {
     const h = cat.offsetHeight || 160;
     catSize.current = { w, h };
 
-    const margin = 18;
-    const point = {
-      x: Math.max(margin, size.w - w - margin),
-      y: margin,
-    };
+    const point = freeSpot(w, h);
+    if (!point) return;
+
     catPos.current = point;
     cat.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
-  }, [tiles, size]);
+  }, [tiles, size, freeSpot]);
 
-  // The cat is a corner mascot now: no wandering while the draw runs.
+  // Idle wandering: calm and occasional.
   useEffect(() => {
-    return () => {
-      idleHoldRef.current = 0;
+    let timer = 0;
+
+    const tick = () => {
+      if (Date.now() < idleHoldRef.current) {
+        timer = window.setTimeout(tick, 1000);
+        return;
+      }
+      if (!busyRef.current) {
+        const cat = catRef.current;
+        if (cat) {
+          const w = cat.offsetWidth || 160;
+          const h = cat.offsetHeight || 160;
+          const spot = freeSpot(w, h);
+          if (spot) {
+            void runCatMove(spot, { jump: Math.random() < 0.45 });
+          }
+        }
+      }
+      timer = window.setTimeout(tick, 14000 + Math.random() * 12000);
     };
-  }, []);
+
+    timer = window.setTimeout(tick, 14000 + Math.random() * 8000);
+    return () => window.clearTimeout(timer);
+  }, [freeSpot, runCatMove]);
 
   const draw = useCallback(async () => {
     if (busyRef.current || names.length === 0) return;
+
+    const cat = catRef.current;
+    if (cat) catSize.current = { w: cat.offsetWidth || 160, h: cat.offsetHeight || 160 };
 
     const id = ++drawIdRef.current;
     busyRef.current = true;
@@ -331,13 +352,63 @@ export default function App() {
     idleHoldRef.current = 0;
 
     const winnerName = names[pickIndex(names.length)];
+    const winnerTile = tiles.find((t) => t.name === winnerName) ?? tiles[0];
 
-    // A short beat for the reveal, with the corner cat staying put.
-    await sleep(450);
+    if (!winnerTile) {
+      busyRef.current = false;
+      setBusy(false);
+      return;
+    }
+
+    // Visit every name (capped for very large lists), with the winner last.
+    const pool = names.filter((n) => n !== winnerName);
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const tour = pool.slice(0, MAX_TOUR - 1).concat(winnerName);
+
+    for (const name of tour) {
+      if (id !== drawIdRef.current) return;
+
+      const tile = tiles.find((t) => t.name === name);
+      if (!tile) continue;
+
+      setHighlighted(name);
+
+      const catW = tile.w * 1.6;
+      const catH = catW * (200 / 240);
+      if (cat) {
+        cat.style.width = `${catW}px`;
+        cat.style.height = `${catH}px`;
+      }
+      catSize.current = { w: catW, h: catH };
+
+      await runCatMove(
+        {
+          x: tile.x + tile.w / 2 - catW / 2,
+          y: tile.y + tile.h / 2 - catH / 2,
+        },
+        { duration: 750 },
+      );
+
+      if (id !== drawIdRef.current) return;
+      await sleep(120);
+    }
+
     if (id !== drawIdRef.current) return;
-    setHighlighted(winnerName);
-    await sleep(350);
+
+    // Bite the winner, then move the cat to a front spot for the reveal.
+    cat?.classList.remove("is-flipped");
+    setBitingName(winnerName);
+    await sleep(650);
     if (id !== drawIdRef.current) return;
+
+    const spot = presentationSpot(catSize.current.w, catSize.current.h);
+    if (spot) await runCatMove(spot, { duration: 700 });
+    if (id !== drawIdRef.current) return;
+
+    setBitingName(null);
     setHighlighted(null);
     setWinner(winnerName);
     setShowCard(true);
@@ -345,7 +416,7 @@ export default function App() {
     idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
     setBusy(false);
-  }, [names, confetti]);
+  }, [names, tiles, runCatMove, presentationSpot]);
 
   const addName = useCallback(
     (raw: string): boolean => {

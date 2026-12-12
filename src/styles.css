@@ -215,7 +215,7 @@ body {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 30;
+  z-index: 1;
   width: 110px;
   height: 92px;
   aspect-ratio: 240 / 200;
