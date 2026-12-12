@@ -56,14 +56,21 @@ export function isCatFree(
   return !obstacles.some((obstacle) => overlaps(box, obstacle, gap));
 }
 
+export type CatPreference = "top" | "left" | "on";
+
 export function findCatTarget(
   tile: Rect,
   obstacles: readonly Rect[],
   catW: number,
   catH: number,
   world: WorldSize,
-  preference: "top" | "left" = "top",
+  preference: CatPreference = "top",
 ): Point | null {
+  if (preference === "on") {
+    // Visits stand on the ticket itself, with the cat above the ticket art.
+    return { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 };
+  }
+
   const cx = tile.x + tile.w / 2;
   const cy = tile.y + tile.h / 2;
   const gap = TILE_GAP;
@@ -78,10 +85,13 @@ export function findCatTarget(
 
   // Visits prefer a spot above the ticket; the winner keeps the left-side
   // position requested earlier when that spot is clear.
+  const aboveSpots = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map(
+    (fraction) => ({ x: cx + fraction * tile.w, y: tile.y - catH / 2 - gap }),
+  );
   const candidates =
     preference === "left"
       ? [left, topLeft, bottomLeft, top, right, bottom, topRight, bottomRight]
-      : [top, topLeft, topRight, left, right, bottom, bottomLeft, bottomRight];
+      : [top, ...aboveSpots, topLeft, topRight, left, right, bottom, bottomLeft, bottomRight];
 
   for (const point of candidates) {
     if (isCatFree(point, catW, catH, obstacles, world, gap)) return point;

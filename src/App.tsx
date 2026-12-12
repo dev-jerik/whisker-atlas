@@ -501,7 +501,7 @@ export default function App() {
       const tile = tiles.find((t) => t.name === name);
       if (!tile) continue;
 
-      const target = findCatTarget(tile, obstacles, catW, catH, world, "top");
+      const target = findCatTarget(tile, obstacles, catW, catH, world, "on");
       if (!target) continue;
 
       await runCatMove(target);
