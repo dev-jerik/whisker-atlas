@@ -401,19 +401,30 @@ export default function App() {
     await sleep(650);
     if (id !== drawIdRef.current) return;
 
-    const spot = presentationSpot(catSize.current.w, catSize.current.h);
-    if (spot) await runCatMove(spot, { duration: 700 });
-    if (id !== drawIdRef.current) return;
-
     setBitingName(null);
     setHighlighted(null);
     setWinner(winnerName);
     setShowCard(true);
+
+    // Bring the cat inside the winner card once it renders.
+    await sleep(120);
+    const card = document.querySelector('.winner-card');
+    const cardRect = card?.getBoundingClientRect();
+    if (cardRect) {
+      const x = cardRect.x + cardRect.width / 2 - catSize.current.w / 2;
+      const y = cardRect.bottom - catSize.current.h - 16;
+      if (cat) {
+        cat.style.zIndex = '100';
+        catPos.current = { x, y };
+        cat.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      }
+    }
+
     confetti();
     idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
     setBusy(false);
-  }, [names, tiles, runCatMove, presentationSpot]);
+  }, [names, tiles, confetti]);
 
   const addName = useCallback(
     (raw: string): boolean => {
