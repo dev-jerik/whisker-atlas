@@ -67,8 +67,8 @@ export function findCatTarget(
   preference: CatPreference = "top",
 ): Point | null {
   if (preference === "on") {
-    // Visits stand on the ticket itself, with the cat above the ticket art.
-    return { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 };
+    // Visits hover just above the ticket, close to its top edge.
+    return { x: tile.x + tile.w / 2, y: tile.y - catH / 2 - 6 };
   }
 
   const cx = tile.x + tile.w / 2;
