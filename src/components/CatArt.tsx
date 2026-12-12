@@ -33,7 +33,8 @@ export function CatArt() {
         <ellipse cx="168" cy="186" rx="16" ry="8" fill="#ffb46b" />
       </g>
 
-      <g className="head">
+      <g transform="translate(-6.3, 0)">
+        <g className="head">
         <path className="ear ear-left" d="M95 46 84 6 130 32Z" fill="#ffb46b" />
         <path className="ear ear-right" d="M155 42 166 8 120 34Z" fill="#ffb46b" />
         <path d="M99 42 92 20 126 36Z" fill="#ff9db0" />
@@ -63,6 +64,7 @@ export function CatArt() {
 
         <g stroke="#2b1a12" strokeWidth="2.4" strokeLinecap="round" opacity=".4">
           <path d="M113 86 91 80M113 94 91 96M137 86 159 80M137 94 159 96" />
+        </g>
         </g>
       </g>
     </svg>

@@ -33,6 +33,28 @@ const VISIT_MIN_MS = 800;
 const VISIT_MAX_MS = 2000;
 const CAT_SPEED = 300;
 
+interface BBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function tightenLayout(
+  layouts: TileLayout[],
+  bbox: BBox,
+): { layouts: TileLayout[]; world: WorldSize } {
+  const shiftX = WORLD_MARGIN - bbox.minX;
+  const shiftY = WORLD_MARGIN - bbox.minY;
+  return {
+    layouts: layouts.map((tile) => ({ ...tile, x: tile.x + shiftX, y: tile.y + shiftY })),
+    world: {
+      w: Math.max(1, Math.ceil(bbox.maxX - bbox.minX + WORLD_MARGIN * 2)),
+      h: Math.max(1, Math.ceil(bbox.maxY - bbox.minY + WORLD_MARGIN * 2)),
+    },
+  };
+}
+
 function loadNames(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -100,9 +122,13 @@ export default function App() {
   const idleHoldRef = useRef(0);
 
   const planScatter = useCallback(
-    (list: string[], world: WorldSize): { layouts: TileLayout[]; ok: boolean } => {
+    (list: string[], world: WorldSize): {
+      layouts: TileLayout[];
+      ok: boolean;
+      bbox: BBox | null;
+    } => {
       const worldEl = worldRef.current;
-      if (!worldEl) return { layouts: [], ok: false };
+      if (!worldEl) return { layouts: [], ok: false, bbox: null };
 
       const byName = new Map(
         Array.from(worldEl.querySelectorAll<HTMLElement>(".ticket")).map((el) => [
@@ -122,7 +148,7 @@ export default function App() {
       }
       const catFootprint = list.length * CAT_WIDTH * (CAT_HEIGHT + TILE_GAP + 13);
       if (world.w * world.h < (ticketArea + catFootprint) * 1.5) {
-        return { layouts: [], ok: false };
+        return { layouts: [], ok: false, bbox: null };
       }
 
       // Measure each name's text inside its ticket once. Visits target the
@@ -145,6 +171,7 @@ export default function App() {
         layouts: TileLayout[];
         ok: boolean;
         placedAll: boolean;
+        bbox: BBox;
       } => {
         const placed: Rect[] = [];
         const catBoxes: Rect[] = [];
@@ -216,7 +243,26 @@ export default function App() {
           out.push({ name, x, y, w, h });
         }
 
-        return { layouts: out, ok: placedAll, placedAll };
+        // The tight ground is the content plus a margin: every ticket and the cat
+        // stand above it. This removes empty space from the map.
+        const bbox = out.reduce<BBox>((acc, tile) => {
+          const metrics = textMetrics.get(tile.name);
+          if (!metrics) return acc;
+          const box: Rect = {
+            x: tile.x + metrics.cx - CAT_WIDTH / 2,
+            y: tile.y + metrics.top - TILE_GAP - CAT_HEIGHT,
+            w: CAT_WIDTH,
+            h: CAT_HEIGHT,
+          };
+          return {
+            minX: Math.min(acc.minX, tile.x, box.x),
+            minY: Math.min(acc.minY, tile.y, box.y),
+            maxX: Math.max(acc.maxX, tile.x + tile.w, box.x + box.w),
+            maxY: Math.max(acc.maxY, tile.y + tile.h, box.y + box.h),
+          };
+        }, { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+
+        return { layouts: out, ok: placedAll, placedAll, bbox };
       };
 
       let best = attempt(list);
@@ -235,7 +281,28 @@ export default function App() {
         best = attempt(shuffled);
         tries += 1;
       }
-      return { layouts: best.layouts, ok: best.ok };
+
+      // For small lists, a few more shuffles can find a tighter cluster of
+      // names, which keeps the ground compact without changing its size.
+      if (best.ok && list.length <= 80) {
+        const area = (bbox: BBox) =>
+          Math.max(0, bbox.maxX - bbox.minX) * Math.max(0, bbox.maxY - bbox.minY);
+        let tightest = best;
+        for (let i = 0; i < 8; i += 1) {
+          const shuffled = [...list];
+          for (let j = shuffled.length - 1; j > 0; j -= 1) {
+            const k = Math.floor(Math.random() * (j + 1));
+            [shuffled[j], shuffled[k]] = [shuffled[k], shuffled[j]];
+          }
+          const candidate = attempt(shuffled);
+          if (candidate.ok && area(candidate.bbox) < area(tightest.bbox)) {
+            tightest = candidate;
+          }
+        }
+        best = tightest;
+      }
+
+      return { layouts: best.layouts, ok: best.ok, bbox: best.bbox };
     },
     [],
   );
@@ -251,28 +318,64 @@ export default function App() {
 
     const baseW = Math.max(320, ground.clientWidth);
     const baseH = Math.max(240, groundBottom || ground.clientHeight);
+    // Start small and grow: the ground should be as small as the names allow,
+    // not the full viewport. The aspect follows the ground so the scatter keeps
+    // its natural shape, and the final layout is cropped to its content.
+    // Large lists get a ground-sized start instead: trying tiny worlds first
+    // wastes time re-scanning a dense map before reaching the size that fits.
     const sizes: WorldSize[] = [];
-    let w = baseW;
-    let h = baseH;
-    for (let i = 0; i < 8; i += 1) {
-      sizes.push({ w, h });
-      w = Math.round(w * 1.5);
-      h = Math.round(h * 1.5);
-    }
-
-    let chosen: WorldSize | null = null;
-    let fallback: { layouts: TileLayout[]; ok: boolean } | null = null;
-    for (const size of sizes) {
-      const result = planScatter(names, size);
-      fallback = result;
-      if (result.ok) {
-        chosen = size;
-        setTiles(result.layouts);
-        setWorld(size);
-        return;
+    if (names.length > 150) {
+      let w = baseW;
+      let h = baseH;
+      for (let i = 0; i < 8; i += 1) {
+        sizes.push({ w, h });
+        w = Math.round(w * 1.5);
+        h = Math.round(h * 1.5);
+      }
+    } else {
+      const aspect = baseW / baseH;
+      let startW = 320;
+      let startH = startW / aspect;
+      if (startH < 240) {
+        startH = 240;
+        startW = startH * aspect;
+      }
+      let w = startW;
+      let h = startH;
+      for (let i = 0; i < 28; i += 1) {
+        sizes.push({ w: Math.max(320, Math.round(w)), h: Math.max(240, Math.round(h)) });
+        w *= 1.2;
+        h *= 1.2;
       }
     }
-    if (fallback) {
+
+    let fallback: { layouts: TileLayout[]; ok: boolean; bbox: BBox | null } | null = null;
+    // A wider world can sometimes pack the names into a smaller bounding box
+    // than a tighter one (more rows, less spread), so look a few sizes ahead
+    // and keep the layout with the smallest content box. Large lists only use
+    // the first valid size: extra passes cost too much at that density.
+    const lookahead = names.length > 150 ? 1 : 3;
+    let okIndex = -1;
+    let bestChoice: { layouts: TileLayout[]; bbox: BBox; world: WorldSize; area: number } | null = null;
+    for (let i = 0; i < sizes.length; i += 1) {
+      const result = planScatter(names, sizes[i]);
+      fallback = result;
+      if (result.ok && result.bbox) {
+        const tightened = tightenLayout(result.layouts, result.bbox);
+        const area =
+          Math.max(0, result.bbox.maxX - result.bbox.minX) *
+          Math.max(0, result.bbox.maxY - result.bbox.minY);
+        if (!bestChoice || area < bestChoice.area) {
+          bestChoice = { layouts: tightened.layouts, bbox: result.bbox, world: tightened.world, area };
+        }
+        if (i >= okIndex + lookahead) break;
+        okIndex = i;
+      }
+    }
+    if (bestChoice) {
+      setTiles(bestChoice.layouts);
+      setWorld(bestChoice.world);
+    } else if (fallback) {
       const last = sizes[sizes.length - 1];
       setWorld(last);
       setTiles(fallback.layouts);

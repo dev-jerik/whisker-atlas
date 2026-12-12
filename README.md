@@ -1,10 +1,10 @@
 # Whisker Atlas
 
-Names are scattered across a map that starts at the available area and
-expands only when the names no longer fit without overlap. Each name sits in a
-ticket rectangle sized to fit just that name. A cat with a side-body and
-front-facing face walks around the map with animated legs, tail, ears and
-eyes, sized to each ticket, visits names and bites the winner when you draw.
+Names are scattered across a map that shrinks to fit the names and grows only
+when they no longer fit without overlap. Each name sits in a ticket rectangle
+sized to fit just that name, with a clear cat-sized spot above it. A cat with
+a side-body and front-facing face walks around the map with animated legs,
+tail, ears and eyes, sized to each ticket, visits names and bites the winner when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -30,23 +30,26 @@ from `main` via `.github/workflows/deploy.yml`.
 
 - **Draw winner** (or press `Space`): choose a time from 15 to 60 seconds. The
   cat follows the map camera and visits as many names as it can before the time
-  runs out, landing just above each name and pausing 0.8-2 seconds there so the
-  cat looks like it's thinking. The scatter keeps a clear cat-sized spot above
-  every name, so visits don't land beside or below one. It then goes to the
-  winner from the left, bites it and shows the card.
-- The map starts at the available area above the dock and expands only when
-  the names cannot fit without overlap. The camera follows the cat smoothly,
-  and paths are smoothed instead of grid stair-steps.
+  runs out, landing just above each name with its head centred on the name and
+  pausing 0.8-2 seconds there so the cat looks like it's thinking. The scatter
+  keeps a clear cat-sized spot above every name, so visits don't land beside or
+  below one. It then goes to the winner from the left, bites it and shows the
+  card.
+- The map starts small and expands only when the names cannot fit without
+  overlap; when they fit in less space it shrinks and crops to the names plus a
+  small margin. The camera follows the cat smoothly, and paths are smoothed
+  instead of grid stair-steps.
 - Names keep their full text. Ticket size and font adjust to fit the name, and
   the scatter avoids overlaps.
 - **Add a name**: adds it to the map and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
   list caps at 500 names.
 - **Reset**: restores the 12 sample names and clears the saved list.
-- The prototype was tested with 100 names: no ticket overlaps, and a 15-second
-  draw visited 15 names before revealing the winner. The map stayed about
-  2633x824 for 100 names (12 names used about 1170x366), so it only grows when
-  the names need it. The 500-name cap is in place for the next pass.
+- The prototype was tested with 100 and 500 names: no ticket overlaps, and a
+  20-second draw visited 10 names before revealing the winner. The map sizes
+  itself to the names (12 names used a compact map around 870x430 at
+  1280x800), so it only grows when the names need it. The 500-name cap is in
+  place.
 
 ## How it's organized
 
