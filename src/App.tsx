@@ -380,16 +380,18 @@ export default function App() {
       const catH = cat?.offsetHeight || 70;
       catSize.current = { w: catW, h: catH };
 
+      // Stop above the name so the ticket stays readable.
+      const aboveY = Math.max(8, tile.y - catH - 8);
       await runCatMove(
         {
           x: tile.x + tile.w / 2 - catW / 2,
-          y: tile.y + tile.h / 2 - catH / 2,
+          y: aboveY,
         },
-        { duration: 750 },
+        { duration: 1100 },
       );
 
       if (id !== drawIdRef.current) return;
-      await sleep(120);
+      await sleep(220); // linger so the stop reads
     }
 
     if (id !== drawIdRef.current) return;
