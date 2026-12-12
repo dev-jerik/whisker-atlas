@@ -111,37 +111,131 @@ export default function App() {
         ]),
       );
 
-      const placed: Rect[] = [];
-      const out: TileLayout[] = [];
-      let ok = true;
-
+      // Skip worlds that are too small for the tickets and the cat stands they
+      // need. Without this, the placer scans a dense tiny world ticket by ticket
+      // and the tab freezes while the caller could just try a bigger world.
+      let ticketArea = 0;
       for (const name of list) {
         const el = byName.get(name);
         if (!el) continue;
-
-        const w = el.offsetWidth;
-        const h = el.offsetHeight;
-        // Keep room for the cat above each ticket. Without this, names near the
-        // top edge make the usual "above the name" target invalid and the cat
-        // falls back to a side spot at the name's centre (what used to look
-        // like the cat standing on the ticket).
-        const catClearance = CAT_HEIGHT + TILE_GAP;
-        const bounds: Area = {
-          minX: WORLD_MARGIN + CAT_WIDTH / 2 + TILE_GAP,
-          minY: WORLD_MARGIN + catClearance,
-          maxX: world.w - WORLD_MARGIN - w / 2 - CAT_WIDTH / 2,
-          maxY: world.h - WORLD_MARGIN - h,
-        };
-        const spot = findSpot(w, h, placed, bounds, TILE_GAP, Math.random);
-        if (!spot.ok) ok = false;
-        const x = spot.ok ? spot.x : bounds.minX;
-        const y = spot.ok ? spot.y : bounds.minY;
-
-        placed.push({ x, y, w, h });
-        out.push({ name, x, y, w, h });
+        ticketArea += el.offsetWidth * el.offsetHeight;
+      }
+      const catFootprint = list.length * CAT_WIDTH * (CAT_HEIGHT + TILE_GAP + 13);
+      if (world.w * world.h < (ticketArea + catFootprint) * 1.5) {
+        return { layouts: [], ok: false };
       }
 
-      return { layouts: out, ok };
+      // Measure each name's text inside its ticket once. Visits target the
+      // text and the cat stands above it, so clearance is checked around that
+      // exact box rather than the whole ticket.
+      const textMetrics = new Map<string, { cx: number; top: number }>();
+      for (const name of list) {
+        const el = byName.get(name);
+        if (!el) continue;
+        const ticketRect = el.getBoundingClientRect();
+        const textEl = el.querySelector<HTMLElement>(".ticket__text");
+        const textRect = textEl?.getBoundingClientRect();
+        textMetrics.set(name, {
+          cx: textRect ? textRect.left - ticketRect.left + textRect.width / 2 : el.offsetWidth / 2,
+          top: textRect ? textRect.top - ticketRect.top : 13,
+        });
+      }
+
+      const attempt = (order: string[]): {
+        layouts: TileLayout[];
+        ok: boolean;
+        placedAll: boolean;
+      } => {
+        const placed: Rect[] = [];
+        const catBoxes: Rect[] = [];
+        const out: TileLayout[] = [];
+        let placedAll = true;
+
+        for (const name of order) {
+          const el = byName.get(name);
+          if (!el) continue;
+
+          const w = el.offsetWidth;
+          const h = el.offsetHeight;
+          const metrics = textMetrics.get(name);
+          if (!metrics) {
+            placedAll = false;
+            continue;
+          }
+
+          // Keep room for the cat above each ticket. Without this, names near
+          // the top edge make the usual "above the name" target invalid and
+          // the cat falls back to a side spot at the name's centre (what used
+          // to look like the cat standing on the ticket).
+          const catClearance = CAT_HEIGHT + TILE_GAP;
+          const bounds: Area = {
+            minX: WORLD_MARGIN + CAT_WIDTH / 2 + TILE_GAP,
+            minY: WORLD_MARGIN + catClearance,
+            maxX: world.w - WORLD_MARGIN - w / 2 - CAT_WIDTH / 2,
+            maxY: world.h - WORLD_MARGIN - h,
+          };
+
+          const catBox = (x: number, y: number): Rect => ({
+            x: x + metrics.cx - CAT_WIDTH / 2,
+            y: y + metrics.top - TILE_GAP - CAT_HEIGHT,
+            w: CAT_WIDTH,
+            h: CAT_HEIGHT,
+          });
+
+          const spot = findSpot(
+            w,
+            h,
+            placed,
+            bounds,
+            TILE_GAP,
+            Math.random,
+            (x, y) => {
+              const ticket: Rect = { x, y, w, h };
+              // Don't take another name's cat stand (it needs the same 18px clearance).
+              if (catBoxes.some((box) => overlaps(ticket, box, TILE_GAP))) return false;
+              const box = catBox(x, y);
+              if (
+                box.x < WORLD_MARGIN ||
+                box.y < WORLD_MARGIN ||
+                box.x + CAT_WIDTH > world.w - WORLD_MARGIN ||
+                box.y + CAT_HEIGHT > world.h - WORLD_MARGIN
+              ) {
+                return false;
+              }
+              // And keep this name's own cat stand clear of existing tickets.
+              return !placed.some((other) => overlaps(box, other, TILE_GAP));
+            },
+          );
+
+          if (!spot.ok) placedAll = false;
+          const x = spot.ok ? spot.x : bounds.minX;
+          const y = spot.ok ? spot.y : bounds.minY;
+
+          placed.push({ x, y, w, h });
+          catBoxes.push(catBox(x, y));
+          out.push({ name, x, y, w, h });
+        }
+
+        return { layouts: out, ok: placedAll, placedAll };
+      };
+
+      let best = attempt(list);
+      let tries = 0;
+      // Large lists get fewer retries: a dense small world is not fixable by
+      // reshuffling, and the caller should move on to a bigger world.
+      const maxTries = list.length > 300 ? 2 : list.length > 150 ? 4 : 30;
+      while (!best.ok && best.placedAll && tries < maxTries) {
+        // Reshuffle the placement order; a ticket placed early can claim the
+        // open space a later name would have used.
+        const shuffled = [...list];
+        for (let i = shuffled.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        best = attempt(shuffled);
+        tries += 1;
+      }
+      return { layouts: best.layouts, ok: best.ok };
     },
     [],
   );
@@ -528,7 +622,15 @@ export default function App() {
             };
           })()
         : tile;
-      const target = findCatTarget(targetRect, obstacles, catW, catH, world, "top");
+      // The ticket itself is an obstacle for every other name, but the cat
+      // stands above this name's text, only a few px above the ticket's top
+      // border. Leave the visited ticket out of its own target check, otherwise
+      // the ideal "above the name" spot is rejected and the cat falls back to a
+      // random ring position (often below or beside the name).
+      const visitObstacles = obstacles.filter(
+        (o) => !(o.x === tile.x && o.y === tile.y && o.w === tile.w && o.h === tile.h),
+      );
+      const target = findCatTarget(targetRect, visitObstacles, catW, catH, world, "top");
       if (!target) continue;
 
       await runCatMove(target);

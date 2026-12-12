@@ -28,6 +28,7 @@ export function findSpot(
   area: Area,
   gap: number,
   random: () => number = Math.random,
+  isValid?: (x: number, y: number) => boolean,
 ): { x: number; y: number; ok: boolean } {
   if (w <= 0 || h <= 0) return { x: area.minX, y: area.minY, ok: false };
   if (area.maxX < area.minX || area.maxY < area.minY) {
@@ -36,10 +37,9 @@ export function findSpot(
 
   const test = (x: number, y: number) => {
     const candidate: Rect = { x, y, w, h };
-    if (!placed.some((p) => overlaps(candidate, p, gap))) {
-      return { x, y, ok: true };
-    }
-    return null;
+    if (placed.some((p) => overlaps(candidate, p, gap))) return null;
+    if (isValid && !isValid(x, y)) return null;
+    return { x, y, ok: true };
   };
 
   for (let i = 0; i < 200; i += 1) {
@@ -50,8 +50,14 @@ export function findSpot(
   }
 
   const step = 8;
-  for (let y = area.minY; y <= area.maxY; y += step) {
-    for (let x = area.minX; x <= area.maxX; x += step) {
+  // Cap the grid scan: on a world that is too small for the names, 200 random
+  // misses usually mean there is no fit, and scanning the whole area per ticket
+  // would freeze the tab.
+  const maxGridChecks = 3000;
+  let checks = 0;
+  for (let y = area.minY; y <= area.maxY && checks < maxGridChecks; y += step) {
+    for (let x = area.minX; x <= area.maxX && checks < maxGridChecks; x += step) {
+      checks += 1;
       const spot = test(x, y);
       if (spot) return spot;
     }

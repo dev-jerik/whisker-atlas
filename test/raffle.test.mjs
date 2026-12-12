@@ -47,6 +47,13 @@ assert.equal(boundedSpot.ok, true);
 assert.ok(boundedSpot.x >= 50 && boundedSpot.x <= 160);
 assert.ok(boundedSpot.y >= 60 && boundedSpot.y <= 260);
 
+// findSpot can also honour an extra constraint (e.g. a cat's clear stand).
+const constrainedSpot = findSpot(100, 50, [], area, 0, () => 0.999, (x) => x < 400);
+assert.equal(constrainedSpot.ok, true);
+assert.ok(constrainedSpot.x < 400);
+const impossible = findSpot(100, 50, [], area, 0, () => 0.5, () => false);
+assert.equal(impossible.ok, false);
+
 // Pick index stays in range and honours an injected random source.
 assert.equal(pickIndex(5, () => 0), 0);
 assert.equal(pickIndex(5, () => 0.999999999), 4);

@@ -29,10 +29,11 @@ from `main` via `.github/workflows/deploy.yml`.
 ## Use
 
 - **Draw winner** (or press `Space`): choose a time from 15 to 60 seconds. The
-  cat follows the map camera and visits as many names as it can before the
-  time runs out, landing on the name text and pausing 0.8-2 seconds
-  there so the cat looks like it's thinking. It then goes to the winner
-  from the left, bites it and shows the card.
+  cat follows the map camera and visits as many names as it can before the time
+  runs out, landing just above each name and pausing 0.8-2 seconds there so the
+  cat looks like it's thinking. The scatter keeps a clear cat-sized spot above
+  every name, so visits don't land beside or below one. It then goes to the
+  winner from the left, bites it and shows the card.
 - The map starts at the available area above the dock and expands only when
   the names cannot fit without overlap. The camera follows the cat smoothly,
   and paths are smoothed instead of grid stair-steps.
