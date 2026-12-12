@@ -238,6 +238,20 @@ body {
   overflow: visible;
 }
 
+.cat.is-above:not(.is-walking):not(.is-biting) .cat-art svg {
+  animation: cat-float 2.4s ease-in-out infinite;
+}
+
+@keyframes cat-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
 .cat.is-flipped .cat-art svg {
   transform: scaleX(-1);
 }

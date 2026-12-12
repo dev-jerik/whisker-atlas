@@ -153,381 +153,360 @@ interface ShelfLayout {
   maxY: number;
 }
 
-// Pack tiles into rows, wrapping when a row would overflow. This is the
-// fallback when free spots run out: it guarantees a non-overlapping board
-// instead of stacking tiles at the same corner.
-function shelfLayout(items: readonly LayoutItem[], bounds: Area, gap: number): ShelfLayout {
-  const sorted = [...items].sort((a, b) => b.h - a.h || b.w - a.w);
-  const contentWidth = Math.max(0, bounds.maxX - bounds.minX);
-  const tiles: LayoutTile[] = [];
-  let x = bounds.minX;
-  let y = bounds.minY;
-  let rowHeight = 0;
-  let rowWidth = 0;
+// ---------------------------------------------------------------------------
+// Random scatter: names are placed at random positions, never in shelves/rows.
+// If the natural sizes do not fit, the whole layout scales down and retries.
+// The gap keeps a cat-sized lane above every ticket.
+// ---------------------------------------------------------------------------
 
-  for (const item of sorted) {
-    const w = Math.max(0, item.w);
-    const h = Math.max(0, item.h);
-    if (w === 0 || h === 0) continue;
+function findRandomSpot(
+  w: number,
+  h: number,
+  placed: readonly Rect[],
+  area: Area,
+  gap: number,
+  random: () => number,
+  attempts: number,
+): { x: number; y: number } | null {
+  if (w <= 0 || h <= 0) return null;
+  const test = (x: number, y: number) => {
+    const candidate: Rect = { x, y, w, h };
+    return !placed.some((p) => overlaps(candidate, p, gap));
+  };
 
-    if (rowWidth > 0 && x + gap + w > bounds.minX + contentWidth) {
-      y += rowHeight + gap;
-      x = bounds.minX;
-      rowWidth = 0;
-      rowHeight = 0;
-    }
-
-    tiles.push({ name: item.name, x, y, w, h, scale: 1 });
-    x += w;
-    rowWidth = x - bounds.minX;
-    rowHeight = Math.max(rowHeight, h);
+  for (let i = 0; i < attempts; i += 1) {
+    const x = area.minX + random() * Math.max(0, area.maxX - area.minX - w);
+    const y = area.minY + random() * Math.max(0, area.maxY - area.minY - h);
+    if (test(x, y)) return { x, y };
   }
 
-  return {
-    tiles,
-    minX: bounds.minX,
-    minY: bounds.minY,
-    maxX: tiles.reduce((max, tile) => Math.max(max, tile.x + tile.w), bounds.minX),
-    maxY: tiles.reduce((max, tile) => Math.max(max, tile.y + tile.h), bounds.minY),
-  };
+  // Shuffled grid fallback: keeps crowded boards fillable without producing
+  // aligned rows.
+  const step = 8;
+  const candidates: { x: number; y: number }[] = [];
+  for (let y = area.minY; y <= area.maxY - h; y += step) {
+    for (let x = area.minX; x <= area.maxX - w; x += step) candidates.push({ x, y });
+  }
+  for (let i = candidates.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  for (const candidate of candidates) {
+    if (test(candidate.x, candidate.y)) return candidate;
+  }
+  return null;
 }
 
-// Pack every tile without overlaps. If the board is too small for the natural
-// sizes, scale the whole layout down rather than letting tiles collide.
-export function packTiles(
+// Scatter every name at a random position. If the natural sizes do not fit,
+// scale the whole layout down and try again; the result is always random, never
+// a row of shelves. The gap leaves room for the cat to hover above each ticket.
+export function scatterRandom(
   items: readonly LayoutItem[],
-  bounds: Area,
-  gap: number,
+  area: Area,
+  baseGap: number,
+  random: () => number = Math.random,
+  minScale = 0.02,
 ): LayoutTile[] {
   if (items.length === 0) return [];
-  const natural = shelfLayout(items, bounds, gap);
-  if (natural.tiles.length === 0) return [];
-  if (natural.maxX <= bounds.maxX && natural.maxY <= bounds.maxY) {
-    return natural.tiles;
+  const scales: number[] = [];
+  let scale = 1;
+  for (let i = 0; i < 40; i += 1) {
+    scales.push(scale);
+    if (scale <= minScale) break;
+    scale = Math.max(minScale, scale * 0.88);
   }
 
-  const scale = Math.min(
-    1,
-    (bounds.maxX - bounds.minX) / Math.max(1, natural.maxX - natural.minX),
-    (bounds.maxY - bounds.minY) / Math.max(1, natural.maxY - natural.minY),
-  );
+  for (const s of scales) {
+    const catH = CAT_HEIGHT * s;
+    const gap = Math.max(catH + 40, baseGap * s);
+    const tileArea: Area = {
+      minX: area.minX,
+      minY: area.minY + catH + 40,
+      maxX: area.maxX,
+      maxY: area.maxY,
+    };
+    const order = items.map((_, index) => index);
+    for (let i = order.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
 
-  return natural.tiles.map((tile) => ({
-    name: tile.name,
-    x: bounds.minX + (tile.x - natural.minX) * scale,
-    y: bounds.minY + (tile.y - natural.minY) * scale,
-    w: tile.w * scale,
-    h: tile.h * scale,
-    scale,
+    const placed: { name: string; x: number; y: number; w: number; h: number }[] = [];
+    let ok = true;
+    for (const index of order) {
+      const item = items[index];
+      const w = item.w * s;
+      const h = item.h * s;
+      const spotBounds: Area = {
+        minX: tileArea.minX,
+        minY: tileArea.minY,
+        maxX: tileArea.maxX - w,
+        maxY: tileArea.maxY - h,
+      };
+      const spot = findRandomSpot(w, h, placed, spotBounds, gap, random, s <= minScale ? 2000 : 400);
+      if (!spot) {
+        ok = false;
+        break;
+      }
+      placed.push({ name: item.name, x: spot.x, y: spot.y, w, h });
+    }
+    if (ok) return placed.map((tile) => ({ ...tile, scale: s }));
+  }
+
+  // At the minimum scale the tiles are tiny but the board is large enough; if
+  // the random placement still misses, fall back to a dense shuffled scan so no
+  // name is dropped.
+  const s = minScale;
+  const gap = Math.max(CAT_HEIGHT * s + 40, baseGap * s);
+  const tileArea: Area = {
+    minX: area.minX,
+    minY: area.minY + CAT_HEIGHT * s + 40,
+    maxX: area.maxX,
+    maxY: area.maxY,
+  };
+  const placed: { name: string; x: number; y: number; w: number; h: number }[] = [];
+  for (const item of items) {
+    const w = item.w * s;
+    const h = item.h * s;
+    const spotBounds: Area = {
+      minX: tileArea.minX,
+      minY: tileArea.minY,
+      maxX: tileArea.maxX - w,
+      maxY: tileArea.maxY - h,
+    };
+    const spot = findRandomSpot(w, h, placed, spotBounds, gap, random, 5000);
+    if (!spot) return [];
+    placed.push({ name: item.name, x: spot.x, y: spot.y, w, h });
+  }
+  return placed.map((tile) => ({ ...tile, scale: s }));
+}
+
+// ---------------------------------------------------------------------------
+// Free-space cat movement. The cat is a rectangle; tickets are obstacles
+// expanded by the cat's size. Paths are continuous polylines, not grid cells,
+// so the cat can hover directly above a name and is not bound to cell corners.
+// ---------------------------------------------------------------------------
+
+export function buildObstacles(
+  tiles: readonly Rect[],
+  catW: number,
+  catH: number,
+): Rect[] {
+  return tiles.map((tile) => ({
+    x: tile.x - catW,
+    y: tile.y - catH,
+    w: tile.w + catW,
+    h: tile.h + catH,
   }));
 }
 
-// ---------------------------------------------------------------------------
-// Cat navigation: an occupancy grid where every ticket blocks the cells its
-// body (plus the cat's box) would cover. The cat can only stand on free cells
-// and only walks along paths of free cells, so it can never overlap a name.
-// ---------------------------------------------------------------------------
-
-export interface CatGrid {
-  cols: number;
-  rows: number;
-  cell: number;
-  minX: number;
-  minY: number;
-  blocked: Uint8Array;
-  catW: number;
-  catH: number;
+export function pointInRect(point: Point, rect: Rect, pad = 0): boolean {
+  return (
+    point.x >= rect.x - pad &&
+    point.x <= rect.x + rect.w + pad &&
+    point.y >= rect.y - pad &&
+    point.y <= rect.y + rect.h + pad
+  );
 }
 
-export function catGridCell(catW: number): number {
-  // Finer cells when the cat is small (packed boards), so the grid can
-  // represent the gaps between tickets instead of blurring them out.
-  return Math.max(1, Math.min(8, catW / 16));
+export function isFree(point: Point, obstacles: readonly Rect[]): boolean {
+  return !obstacles.some((rect) => pointInRect(point, rect));
 }
 
-export function buildCatGrid(
-  tiles: readonly Rect[],
-  area: Area,
-  catW: number,
-  catH: number,
-  margin = 0,
-  cell = 0,
-): CatGrid {
-  const step = cell > 0 ? cell : catGridCell(catW);
-  const cols = Math.max(1, Math.floor((area.maxX - area.minX) / step) + 1);
-  const rows = Math.max(1, Math.floor((area.maxY - area.minY) / step) + 1);
-  const blocked = new Uint8Array(cols * rows);
-
-  // A cat whose top-left is at (x, y) covers [x, x+catW] x [y, y+catH].
-  // For each ticket, every top-left position that would overlap it (or come
-  // within margin) is blocked. Marking the expanded rectangle is exact and
-  // cheap, and considers every other name on the board.
-  const mark = (x: number, y: number, w: number, h: number): void => {
-    const c0 = Math.max(0, Math.floor((x - area.minX) / step));
-    const c1 = Math.min(cols - 1, Math.floor((x + w - area.minX) / step));
-    const r0 = Math.max(0, Math.floor((y - area.minY) / step));
-    const r1 = Math.min(rows - 1, Math.floor((y + h - area.minY) / step));
-    for (let r = r0; r <= r1; r += 1) {
-      for (let c = c0; c <= c1; c += 1) blocked[r * cols + c] = 1;
-    }
-  };
-
-  for (const tile of tiles) {
-    mark(
-      tile.x - catW - margin,
-      tile.y - catH - margin,
-      tile.w + catW + margin * 2,
-      tile.h + catH + margin * 2,
-    );
-  }
-
-  return { cols, rows, cell: step, minX: area.minX, minY: area.minY, blocked, catW, catH };
-}
-
-export function gridIndexAt(grid: CatGrid, x: number, y: number): number {
-  const c = Math.floor((x - grid.minX) / grid.cell);
-  const r = Math.floor((y - grid.minY) / grid.cell);
-  if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return -1;
-  return r * grid.cols + c;
-}
-
-export function gridPointAt(grid: CatGrid, index: number): Point {
-  return {
-    x: grid.minX + (index % grid.cols) * grid.cell,
-    y: grid.minY + Math.floor(index / grid.cols) * grid.cell,
-  };
-}
-
-// Shortest 4-directional path through free cells, or null when the target is
-// sealed off. Every point on the path is a free cell, so the cat's box never
-// touches a ticket along the route.
-export function findCatPath(grid: CatGrid, start: Point, target: Point): Point[] | null {
-  const startIndex = gridIndexAt(grid, start.x, start.y);
-  const targetIndex = gridIndexAt(grid, target.x, target.y);
-  if (startIndex < 0 || targetIndex < 0) return null;
-  if (grid.blocked[startIndex] === 1 || grid.blocked[targetIndex] === 1) return null;
-
-  const total = grid.cols * grid.rows;
-  const parent = new Int32Array(total);
-  parent.fill(-1);
-  const seen = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-  queue[tail] = startIndex;
-  tail += 1;
-  seen[startIndex] = 1;
-
-  while (head < tail) {
-    const index = queue[head];
-    head += 1;
-    if (index === targetIndex) break;
-    const r = Math.floor(index / grid.cols);
-    const c = index % grid.cols;
-    const neighbours = [
-      [c - 1, r],
-      [c + 1, r],
-      [c, r - 1],
-      [c, r + 1],
-    ];
-    for (const [nc, nr] of neighbours) {
-      if (nc < 0 || nr < 0 || nc >= grid.cols || nr >= grid.rows) continue;
-      const next = nr * grid.cols + nc;
-      if (seen[next] === 1 || grid.blocked[next] === 1) continue;
-      seen[next] = 1;
-      parent[next] = index;
-      queue[tail] = next;
-      tail += 1;
-    }
-  }
-
-  if (seen[targetIndex] !== 1) return null;
-
-  const path: Point[] = [];
-  let cursor = targetIndex;
-  while (cursor !== -1) {
-    path.push(gridPointAt(grid, cursor));
-    if (cursor === startIndex) break;
-    cursor = parent[cursor];
-  }
-  path.reverse();
-  return path;
-}
-
-// First free cell in scan order, used before the cat has a valid position.
-export function firstFreeCell(grid: CatGrid): Point | null {
-  for (let i = 0; i < grid.blocked.length; i += 1) {
-    if (grid.blocked[i] === 0) return gridPointAt(grid, i);
-  }
-  return null;
-}
-
-// Closest free cell to a point (used as a fallback when the chosen spot is
-// sealed off, so the cat can still get near a name without crossing it).
-export function nearestFreeCell(grid: CatGrid, x: number, y: number): Point | null {
-  const start = gridIndexAt(grid, x, y);
-  const total = grid.cols * grid.rows;
-  const seen = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  if (start >= 0) {
-    seen[start] = 1;
-    queue[tail] = start;
-    tail += 1;
-  }
-
-  while (head < tail) {
-    const index = queue[head];
-    head += 1;
-    if (grid.blocked[index] === 0) return gridPointAt(grid, index);
-    const r = Math.floor(index / grid.cols);
-    const c = index % grid.cols;
-    const neighbours = [
-      [c - 1, r],
-      [c + 1, r],
-      [c, r - 1],
-      [c, r + 1],
-    ];
-    for (const [nc, nr] of neighbours) {
-      if (nc < 0 || nr < 0 || nc >= grid.cols || nr >= grid.rows) continue;
-      const next = nr * grid.cols + nc;
-      if (seen[next] === 1) continue;
-      seen[next] = 1;
-      queue[tail] = next;
-      tail += 1;
-    }
-  }
-  return null;
-}
-
-// Pick the free cell closest to a ticket (prefer directly above when tied).
-// Scans a neighbourhood first, then the whole grid, so a ticket surrounded by
-// other names still gets a reachable visit spot.
-export function findBestVisitSpot(grid: CatGrid, tile: Rect): Point | null {
-  const { catW, catH, cell, minX, minY, cols, rows, blocked } = grid;
-
-  const score = (index: number): { point: Point; gap: number } | null => {
-    if (blocked[index] === 1) return null;
-    const point = gridPointAt(grid, index);
-    const overlapX = point.x < tile.x + tile.w && tile.x < point.x + catW;
-    const overlapY = point.y < tile.y + tile.h && tile.y < point.y + catH;
-    let gap = Number.POSITIVE_INFINITY;
-
-    if (point.y + catH <= tile.y && overlapX) {
-      gap = Math.min(gap, tile.y - (point.y + catH));
-    }
-    if (point.y >= tile.y + tile.h && overlapX) {
-      gap = Math.min(gap, point.y - (tile.y + tile.h));
-    }
-    if (point.x + catW <= tile.x && overlapY) {
-      gap = Math.min(gap, tile.x - (point.x + catW));
-    }
-    if (point.x >= tile.x + tile.w && overlapY) {
-      gap = Math.min(gap, point.x - (tile.x + tile.w));
-    }
-
-    return Number.isFinite(gap) ? { point, gap } : null;
-  };
-
-  let bestPoint: Point | null = null;
-  let bestGap = Number.POSITIVE_INFINITY;
-  const consider = (index: number): void => {
-    const scored = score(index);
-    if (!scored) return;
-    if (scored.gap < bestGap - 0.001) {
-      bestGap = scored.gap;
-      bestPoint = scored.point;
-    }
-  };
-
-  const radius = 320;
-  const c0 = Math.max(0, Math.floor((tile.x - catW - radius - minX) / cell));
-  const c1 = Math.min(cols - 1, Math.floor((tile.x + tile.w + radius - minX) / cell));
-  const r0 = Math.max(0, Math.floor((tile.y - catH - radius - minY) / cell));
-  const r1 = Math.min(rows - 1, Math.floor((tile.y + tile.h + radius - minY) / cell));
-  for (let r = r0; r <= r1; r += 1) {
-    for (let c = c0; c <= c1; c += 1) consider(r * cols + c);
-  }
-
-  if (bestPoint) return bestPoint;
-
-  const centerX = tile.x + tile.w / 2;
-  const centerY = tile.y + tile.h / 2;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  let fallback: Point | null = null;
-  for (let i = 0; i < blocked.length; i += 1) {
-    if (blocked[i] === 1) continue;
-    const point = gridPointAt(grid, i);
-    const distance = (point.x - centerX) ** 2 + (point.y - centerY) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      fallback = point;
-    }
-  }
-  return fallback;
-}
-
-// True when every name has at least one free visit spot reachable from the
-// free space, and the free space itself is connected (so the cat can travel
-// anywhere without crossing a ticket).
-export function layoutIsNavigable(
-  tiles: readonly Rect[],
-  area: Area,
-  catW: number,
-  catH: number,
+// Liang-Barsky clipping: does the segment a-b enter the rectangle (expanded
+// by pad)? Used to verify every piece of a cat path against every ticket.
+export function segmentIntersectsRect(
+  a: Point,
+  b: Point,
+  rect: Rect,
+  pad = 0,
 ): boolean {
-  const grid = buildCatGrid(tiles, area, catW, catH);
-  const total = grid.cols * grid.rows;
-  let firstFree = -1;
-  let freeCount = 0;
-  for (let i = 0; i < total; i += 1) {
-    if (grid.blocked[i] === 0) {
-      freeCount += 1;
-      if (firstFree < 0) firstFree = i;
-    }
-  }
-  if (freeCount === 0) return false;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [
+    a.x - (rect.x - pad),
+    rect.x + rect.w + pad - a.x,
+    a.y - (rect.y - pad),
+    rect.y + rect.h + pad - a.y,
+  ];
 
-  const seen = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-  queue[tail] = firstFree;
-  tail += 1;
-  seen[firstFree] = 1;
-  let visited = 0;
-  while (head < tail) {
-    const index = queue[head];
-    head += 1;
-    visited += 1;
-    const r = Math.floor(index / grid.cols);
-    const c = index % grid.cols;
-    const neighbours = [
-      [c - 1, r],
-      [c + 1, r],
-      [c, r - 1],
-      [c, r + 1],
-    ];
-    for (const [nc, nr] of neighbours) {
-      if (nc < 0 || nr < 0 || nc >= grid.cols || nr >= grid.rows) continue;
-      const next = nr * grid.cols + nc;
-      if (seen[next] === 1 || grid.blocked[next] === 1) continue;
-      seen[next] = 1;
-      queue[tail] = next;
-      tail += 1;
+  for (let i = 0; i < 4; i += 1) {
+    if (p[i] === 0) {
+      if (q[i] < 0) return false;
+    } else {
+      const t = q[i] / p[i];
+      if (p[i] < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
     }
-  }
-  if (visited !== freeCount) return false;
-
-  const start = gridPointAt(grid, firstFree);
-  for (const tile of tiles) {
-    const spot = findBestVisitSpot(grid, tile);
-    if (!spot) return false;
-    if (!findCatPath(grid, start, spot)) return false;
   }
   return true;
+}
+
+export function segmentBlocked(
+  a: Point,
+  b: Point,
+  obstacles: readonly Rect[],
+): boolean {
+  return obstacles.some((rect) => segmentIntersectsRect(a, b, rect));
+}
+
+export function randomFreePoint(
+  area: Area,
+  obstacles: readonly Rect[],
+  random: () => number = Math.random,
+): Point | null {
+  const width = area.maxX - area.minX;
+  const height = area.maxY - area.minY;
+  if (width <= 0 || height <= 0) return null;
+  for (let i = 0; i < 300; i += 1) {
+    const point = {
+      x: area.minX + random() * width,
+      y: area.minY + random() * height,
+    };
+    if (isFree(point, obstacles)) return point;
+  }
+  return null;
+}
+
+// Rapidly-exploring random tree in continuous free space, then shortcut the
+// polyline. Returns a clear path from start to target, or null when the target
+// is sealed off. No grid, no cell snapping: every point is a real cat position.
+export function findContinuousPath(
+  start: Point,
+  target: Point,
+  area: Area,
+  obstacles: readonly Rect[],
+  random: () => number = Math.random,
+  maxIterations = obstacles.length > 80 ? 250 : 900,
+  step = obstacles.length > 80 ? 48 : 64,
+): Point[] | null {
+  if (start.x === target.x && start.y === target.y) return [start];
+  if (!isFree(start, obstacles) || !isFree(target, obstacles)) return null;
+  if (area.maxX <= area.minX || area.maxY <= area.minY) return null;
+
+  const nodes: Point[] = [start];
+  const parents: number[] = [-1];
+
+  const nearest = (point: Point): number => {
+    let best = 0;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const dx = nodes[i].x - point.x;
+      const dy = nodes[i].y - point.y;
+      const dist = dx * dx + dy * dy;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  };
+
+  const connect = (a: Point, b: Point): boolean => !segmentBlocked(a, b, obstacles);
+  let reached = false;
+
+  for (let i = 0; i < maxIterations; i += 1) {
+    const goalBias = i % 20 === 19;
+    const sample = goalBias
+      ? target
+      : {
+          x: area.minX + random() * (area.maxX - area.minX),
+          y: area.minY + random() * (area.maxY - area.minY),
+        };
+    if (!isFree(sample, obstacles)) continue;
+
+    const index = nearest(sample);
+    let end = sample;
+    if (!connect(nodes[index], sample)) {
+      const dx = sample.x - nodes[index].x;
+      const dy = sample.y - nodes[index].y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.001) continue;
+      const stride = Math.min(step, dist);
+      end = {
+        x: nodes[index].x + (dx / dist) * stride,
+        y: nodes[index].y + (dy / dist) * stride,
+      };
+      if (!connect(nodes[index], end)) continue;
+    }
+
+    nodes.push(end);
+    parents.push(index);
+    if (goalBias || (end.x === target.x && end.y === target.y)) {
+      if (connect(end, target)) {
+        parents.push(nodes.length - 1);
+        nodes.push(target);
+        reached = true;
+        break;
+      }
+    }
+  }
+
+  if (!reached) return null;
+
+  const full: Point[] = [];
+  let cursor = nodes.length - 1;
+  while (cursor !== -1) {
+    full.push(nodes[cursor]);
+    cursor = parents[cursor];
+  }
+  full.reverse();
+
+  // Shortcut the polyline whenever the skip segment is clear.
+  const shortcut: Point[] = [full[0]];
+  for (let i = 1; i < full.length - 1; i += 1) {
+    const last = shortcut[shortcut.length - 1];
+    const next = full[i + 1];
+    if (next && !connect(last, next)) shortcut.push(full[i]);
+  }
+  shortcut.push(full[full.length - 1]);
+
+  const cleaned: Point[] = [shortcut[0]];
+  for (let i = 1; i < shortcut.length; i += 1) {
+    const last = cleaned[cleaned.length - 1];
+    if (last.x !== shortcut[i].x || last.y !== shortcut[i].y) cleaned.push(shortcut[i]);
+  }
+  return cleaned;
+}
+
+// A spot directly above the ticket (the cat floats over the name, leaving the
+// name visible). Tries centered/left/right alignments and a tighter gap if a
+// neighbour crowds the direct hover spot.
+export function hoverSpotAbove(
+  tile: Rect,
+  catW: number,
+  catH: number,
+  area: Area,
+  obstacles: readonly Rect[],
+  gap = 24,
+): Point | null {
+  const maxX = Math.max(area.minX, area.maxX - catW);
+  const maxY = Math.max(area.minY, area.maxY - catH);
+  const add = (x: number, y: number): Point | null => {
+    const point = {
+      x: Math.min(Math.max(x, area.minX), maxX),
+      y: Math.min(Math.max(y, area.minY), maxY),
+    };
+    return isFree(point, obstacles) ? point : null;
+  };
+
+  const candidates = [
+    add(tile.x + tile.w / 2 - catW / 2, tile.y - catH - gap),
+    add(tile.x + (tile.w - catW) / 2, tile.y - catH - gap),
+    add(tile.x + tile.w - catW, tile.y - catH - gap),
+    add(tile.x + tile.w / 2 - catW / 2, tile.y - catH - Math.max(0, gap - 12)),
+    add(tile.x + tile.w / 2 - catW / 2, tile.y - catH),
+  ];
+  for (const candidate of candidates) if (candidate) return candidate;
+  return null;
 }
 
 export function normalizeNames(raw: readonly unknown[]): string[] {

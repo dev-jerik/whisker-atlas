@@ -14,23 +14,24 @@ const {
   CAT_MOVE_MS,
   CAT_WIDTH,
   DEFAULT_DRAW_MS,
-  buildCatGrid,
   DRAW_LENGTH_OPTIONS,
-  firstFreeCell,
-  findBestVisitSpot,
-  findCatPath,
-  gridIndexAt,
+  buildObstacles,
+  findContinuousPath,
   findSpot,
   fontFor,
-  layoutIsNavigable,
+  hoverSpotAbove,
+  isFree,
   LAYOUT_GAP,
   MAX_NAME_PAUSE_MS,
   MIN_NAME_PAUSE_MS,
   normalizeNames,
+  pointInRect,
+  randomFreePoint,
+  scatterRandom,
+  segmentIntersectsRect,
   overlaps,
   pickIndex,
   planDraw,
-  packTiles,
   clamp,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
@@ -135,14 +136,33 @@ const soloPlan = planDraw(["Solo"], "Solo", DEFAULT_DRAW_MS);
 assert.deepEqual(soloPlan.tour.map((stop) => stop.name), ["Solo"]);
 assert.ok(soloPlan.plannedMs <= DEFAULT_DRAW_MS);
 
-// Packing: shelves never overlap, and tight boards scale instead of colliding.
-function assertPacked(tiles, bounds) {
+// Random scatter: every name placed, no overlaps, never shelf rows.
+function mulberry32(seed) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function assertRandomScatter(tiles, items, bounds) {
+  assert.equal(tiles.length, items.length, "every name must be placed");
+  const scales = new Set(tiles.map((tile) => tile.scale));
+  assert.equal(scales.size, 1, "the whole layout should share one scale");
+
   for (const tile of tiles) {
+    const item = items.find((entry) => entry.name === tile.name);
+    assert.ok(item, `missing item ${tile.name}`);
     assert.ok(tile.x >= bounds.minX - 0.001, `${tile.name} is left of the board`);
     assert.ok(tile.y >= bounds.minY - 0.001, `${tile.name} is above the board`);
     assert.ok(tile.x + tile.w <= bounds.maxX + 0.001, `${tile.name} is past the right edge`);
     assert.ok(tile.y + tile.h <= bounds.maxY + 0.001, `${tile.name} is past the bottom edge`);
+    assert.ok(Math.abs(tile.w - item.w * tile.scale) < 0.001, "width should be scaled");
+    assert.ok(Math.abs(tile.h - item.h * tile.scale) < 0.001, "height should be scaled");
   }
+
   for (let i = 0; i < tiles.length; i += 1) {
     for (let j = i + 1; j < tiles.length; j += 1) {
       const a = tiles[i];
@@ -152,162 +172,116 @@ function assertPacked(tiles, bounds) {
       assert.ok(x <= 0.001 || y <= 0.001, `${a.name} and ${b.name} overlap`);
     }
   }
+
+  const distinctRows = new Set(tiles.map((tile) => Math.round(tile.y / 4)));
+  assert.ok(distinctRows.size > 3, "names should be scattered vertically, not in one row");
 }
 
-const smallBounds = { minX: 18, minY: 18, maxX: 780 - 18, maxY: 380 - 208 - 18 };
-const smallItems = Array.from({ length: 12 }, (_, i) => ({ name: `N${i}`, w: 84, h: 45 }));
-const smallPacked = packTiles(smallItems, smallBounds, 18);
-assert.equal(smallPacked.length, 12);
-assertPacked(smallPacked, smallBounds);
-
-const tightBounds = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
-const tightItems = Array.from({ length: 50 }, (_, i) => ({ name: `N${i}`, w: 80, h: 40 }));
-const tightPacked = packTiles(tightItems, tightBounds, 10);
-assert.equal(tightPacked.length, 50);
-assertPacked(tightPacked, tightBounds);
-const packedScale = tightPacked[0].scale ?? 1;
-assert.ok(packedScale < 1, "an oversized board should be scaled");
-for (const tile of tightPacked) {
-  const item = tightItems.find((entry) => entry.name === tile.name);
-  assert.ok(item);
-  assert.ok(Math.abs(tile.w - item.w * packedScale) < 0.001);
-  assert.ok(Math.abs(tile.h - item.h * packedScale) < 0.001);
-}
-assert.ok(smallPacked.every((tile) => (tile.scale ?? 1) === 1), "a fitting board should stay natural size");
-
-for (let i = 0; i < 200; i += 1) {
-  const bounds = {
-    minX: 0,
-    minY: 0,
-    maxX: 100 + Math.random() * 400,
-    maxY: 100 + Math.random() * 300,
-  };
-  const items = Array.from({ length: 5 + Math.floor(Math.random() * 30) }, (_, j) => ({
-    name: `N${j}`,
-    w: 20 + Math.random() * 120,
-    h: 20 + Math.random() * 60,
-  }));
-  const laid = packTiles(items, bounds, 10);
-  assert.equal(laid.length, items.length);
-  assertPacked(laid, bounds);
+{
+  const bounds = { minX: 0, minY: 0, maxX: 600, maxY: 400 };
+  const items = Array.from({ length: 50 }, (_, i) => ({ name: `N${i}`, w: 80, h: 40 }));
+  const tiles = scatterRandom(items, bounds, 140, mulberry32(1));
+  assertRandomScatter(tiles, items, bounds);
+  assert.ok(tiles.every((tile) => tile.scale <= 1), "a fitting board stays natural or scaled");
 }
 
-function rectsOverlap(a, b, gap = 0) {
-  return (
-    a.x < b.x + b.w + gap &&
-    b.x < a.x + a.w + gap &&
-    a.y < b.y + b.h + gap &&
-    b.y < a.y + a.h + gap
-  );
+{
+  const bounds = { minX: 0, minY: 0, maxX: 1280, maxY: 700 };
+  const items = Array.from({ length: 200 }, (_, i) => ({ name: `D${i}`, w: 80, h: 40 }));
+  const tiles = scatterRandom(items, bounds, 140, mulberry32(2));
+  assertRandomScatter(tiles, items, bounds);
+  assert.ok(tiles[0].scale < 1, "a dense board should scale down");
+  const distinctRows = new Set(tiles.map((tile) => Math.round(tile.y / 4)));
+  assert.ok(distinctRows.size > 10, "a dense board should still scatter, not stack rows");
 }
 
-function assertPathClear(grid, path, tiles) {
-  for (const point of path) {
-    const box = { x: point.x, y: point.y, w: grid.catW, h: grid.catH };
-    for (const tile of tiles) {
+// Continuous paths avoid expanded tickets and connect start to target.
+function assertPathClear(path, obstacles, start, target) {
+  assert.deepEqual(path[0], start, "path should start where the cat is");
+  assert.deepEqual(path[path.length - 1], target, "path should end at the target");
+  for (let i = 1; i < path.length; i += 1) {
+    for (const rect of obstacles) {
       assert.equal(
-        rectsOverlap(box, tile, 0),
+        segmentIntersectsRect(path[i - 1], path[i], rect, 0),
         false,
-        `cat path at ${point.x},${point.y} overlaps a ticket`,
+        `path crosses an obstacle between ${path[i - 1].x},${path[i - 1].y} and ${path[i].x},${path[i].y}`,
       );
     }
   }
 }
 
-// The cat routes around a wall instead of walking through it. Every other
-// ticket is in the grid too, so a full board cannot be walked through.
 {
-  const area = { minX: 0, minY: 0, maxX: 400 - 40, maxY: 200 - 30 };
-  const wall = { x: 180, y: 40, w: 20, h: 120 };
-  const grid = buildCatGrid([wall], area, 40, 30);
-  const path = findCatPath(grid, { x: 10, y: 85 }, { x: 330, y: 85 });
+  const catW = 40;
+  const catH = 30;
+  const tiles = [{ x: 180, y: 20, w: 20, h: 180 }];
+  const area = { minX: 0, minY: 0, maxX: 400 - catW, maxY: 300 - catH };
+  const obstacles = buildObstacles(tiles, catW, catH);
+  const start = { x: 10, y: 150 };
+  const target = { x: 330, y: 150 };
+  const path = findContinuousPath(start, target, area, obstacles, mulberry32(3), 600, 40);
   assert.ok(path, "path should exist around the wall");
   assert.ok(path.length > 2, "path should go around rather than straight through");
-  assertPathClear(grid, path, [wall]);
+  assertPathClear(path, obstacles, start, target);
   for (const point of path) {
-    const crossesWallX = point.x < 180 + 40 && point.x + 40 > 180;
-    if (crossesWallX) {
-      assert.ok(
-        point.y + 30 <= 40 || point.y >= 160,
-        `path crosses the wall at ${point.x},${point.y}`,
-      );
-    }
+    assert.equal(isFree(point, obstacles), true, "every cat position must be free");
   }
 }
 
-// A visit spot is free and sits beside its ticket, not on top of it.
+// A target sealed inside four walls has no continuous route.
+{
+  const catW = 40;
+  const catH = 30;
+  const tiles = [
+    { x: 100, y: 20, w: 200, h: 20 },
+    { x: 100, y: 160, w: 200, h: 20 },
+    { x: 100, y: 20, w: 20, h: 160 },
+    { x: 280, y: 20, w: 20, h: 160 },
+  ];
+  const area = { minX: 0, minY: 0, maxX: 400 - catW, maxY: 300 - catH };
+  const obstacles = buildObstacles(tiles, catW, catH);
+  const start = { x: 10, y: 10 };
+  const target = { x: 200, y: 100 };
+  assert.equal(isFree(target, obstacles), true, "the sealed target should be free");
+  assert.equal(
+    findContinuousPath(start, target, area, obstacles, mulberry32(4), 300, 40),
+    null,
+    "a sealed target should have no path",
+  );
+}
+
+// Hover spots sit above the ticket and stay clear of it.
 {
   const tile = { x: 100, y: 100, w: 80, h: 45 };
-  const area = { minX: 0, minY: 0, maxX: 400 - 40, maxY: 200 - 30 };
-  const grid = buildCatGrid([tile], area, 40, 30);
-  const spot = findBestVisitSpot(grid, tile);
-  assert.ok(spot, "should find a visit spot");
-  const box = { x: spot.x, y: spot.y, w: 40, h: 30 };
-  assert.equal(rectsOverlap(box, tile, 0), false, "visit spot must not overlap the ticket");
-  assert.ok(
-    spot.y + 30 <= tile.y ||
-      spot.y >= tile.y + tile.h ||
-      spot.x + 40 <= tile.x ||
-      spot.x >= tile.x + tile.w,
-    "visit spot should be beside the ticket",
-  );
+  const catW = 40;
+  const catH = 30;
+  const area = { minX: 0, minY: 0, maxX: 400 - catW, maxY: 200 - catH };
+  const obstacles = buildObstacles([tile], catW, catH);
+  const spot = hoverSpotAbove(tile, catW, catH, area, obstacles, 24);
+  assert.ok(spot, "should find a hover spot");
+  assert.ok(spot.y + catH <= tile.y, "cat should be above the ticket");
+  assert.equal(isFree(spot, obstacles), true, "hover spot must be free");
+  assert.ok(spot.x >= area.minX && spot.x + catW <= area.maxX, "hover spot in bounds");
 }
 
-// An open board is navigable; a wall that splits the free space is not.
+// Free-point sampling never returns an occupied cat box.
 {
-  const openArea = { minX: 0, minY: 0, maxX: 400 - 110, maxY: 300 - 92 };
-  const openTiles = [
-    { x: 20, y: 20, w: 80, h: 45 },
-    { x: 240, y: 20, w: 80, h: 45 },
-    { x: 20, y: 180, w: 80, h: 45 },
-    { x: 240, y: 180, w: 80, h: 45 },
-  ];
-  assert.equal(
-    layoutIsNavigable(openTiles, openArea, 110, 92),
-    true,
-    "open board should be navigable",
-  );
-
-  const sealedArea = { minX: 0, minY: 0, maxX: 300 - 40, maxY: 200 - 30 };
-  const sealedTiles = [
-    { x: 180, y: 0, w: 20, h: 200 },
-    { x: 20, y: 80, w: 60, h: 40 },
-    { x: 220, y: 80, w: 60, h: 40 },
-  ];
-  assert.equal(
-    layoutIsNavigable(sealedTiles, sealedArea, 40, 30),
-    false,
-    "sealed free space should not be navigable",
-  );
+  const area = { minX: 0, minY: 0, maxX: 400, maxY: 200 };
+  const obstacles = buildObstacles([{ x: 100, y: 100, w: 80, h: 45 }], 40, 30);
+  for (let i = 0; i < 50; i += 1) {
+    const point = randomFreePoint(area, obstacles, mulberry32(5 + i));
+    assert.ok(point, "should find a free point");
+    assert.equal(isFree(point, obstacles), true, "sampled point must be free");
+  }
 }
 
-// A packed board scales down and still leaves the cat a route through the gaps.
+// Obstacles expand tickets by the cat box, so a cat corner cannot clip a name.
 {
-  const bounds = { minX: 0, minY: 0, maxX: 420, maxY: 320 };
-  const items = Array.from({ length: 24 }, (_, i) => ({ name: `D${i}`, w: 90, h: 50 }));
-  const packed = packTiles(items, bounds, LAYOUT_GAP);
-  assert.equal(packed.length, 24);
-  assertPacked(packed, bounds);
-  const scale = packed[0].scale ?? 1;
-  assert.ok(scale < 1, "a dense board should be scaled");
-  const catW = CAT_WIDTH * scale;
-  const catH = CAT_HEIGHT * scale;
-  const catArea = { minX: 0, minY: 0, maxX: 420 - catW, maxY: 320 - catH };
-  assert.ok(
-    layoutIsNavigable(packed, catArea, catW, catH),
-    "packed board should leave a cat route",
-  );
-}
-
-// The first free cell is genuinely free and its grid index round-trips.
-{
-  const area = { minX: 0, minY: 0, maxX: 300 - 40, maxY: 200 - 30 };
-  const grid = buildCatGrid([{ x: 100, y: 80, w: 60, h: 40 }], area, 40, 30);
-  const free = firstFreeCell(grid);
-  assert.ok(free, "should have a free cell");
-  assert.equal(grid.blocked[gridIndexAt(grid, free.x, free.y)], 0);
-  const path = findCatPath(grid, free, free);
-  assert.ok(path && path.length === 1, "a cell should path to itself");
+  const tile = { x: 100, y: 100, w: 80, h: 45 };
+  const obstacles = buildObstacles([tile], 40, 30);
+  assert.equal(pointInRect({ x: 120, y: 110 }, obstacles[0]), true, "inside ticket blocked");
+  assert.equal(pointInRect({ x: 60, y: 70 }, obstacles[0]), true, "expanded corner blocked");
+  assert.equal(pointInRect({ x: 50, y: 60 }, obstacles[0]), false, "outside expansion free");
+  assert.equal(pointInRect({ x: 120, y: 110 }, tile), true, "ticket itself blocked");
 }
 
 console.log("logic: all tests passed");
