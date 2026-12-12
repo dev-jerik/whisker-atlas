@@ -121,10 +121,15 @@ export default function App() {
 
         const w = el.offsetWidth;
         const h = el.offsetHeight;
+        // Keep room for the cat above each ticket. Without this, names near the
+        // top edge make the usual "above the name" target invalid and the cat
+        // falls back to a side spot at the name's centre (what used to look
+        // like the cat standing on the ticket).
+        const catClearance = CAT_HEIGHT + TILE_GAP;
         const bounds: Area = {
-          minX: WORLD_MARGIN,
-          minY: WORLD_MARGIN,
-          maxX: world.w - WORLD_MARGIN - w,
+          minX: WORLD_MARGIN + CAT_WIDTH / 2 + TILE_GAP,
+          minY: WORLD_MARGIN + catClearance,
+          maxX: world.w - WORLD_MARGIN - w / 2 - CAT_WIDTH / 2,
           maxY: world.h - WORLD_MARGIN - h,
         };
         const spot = findSpot(w, h, placed, bounds, TILE_GAP, Math.random);
@@ -508,15 +513,22 @@ export default function App() {
           )
         : undefined;
       const textEl = ticketEl?.querySelector<HTMLElement>(".ticket__text");
-      const targetRect = textEl
-        ? {
-            x: tile.x + textEl.offsetLeft,
-            y: tile.y + textEl.offsetTop,
-            w: textEl.offsetWidth,
-            h: textEl.offsetHeight,
-          }
+      // Use the text's actual screen box relative to the ticket. offsetLeft/Top
+      // are measured from the ticket's padding box, which would put the visit
+      // target 10-15px above the visible name because of the ticket's padding.
+      const targetRect = textEl && ticketEl
+        ? (() => {
+            const ticketRect = ticketEl.getBoundingClientRect();
+            const textRect = textEl.getBoundingClientRect();
+            return {
+              x: tile.x + (textRect.left - ticketRect.left),
+              y: tile.y + (textRect.top - ticketRect.top),
+              w: textRect.width,
+              h: textRect.height,
+            };
+          })()
         : tile;
-      const target = findCatTarget(targetRect, obstacles, catW, catH, world, "on");
+      const target = findCatTarget(targetRect, obstacles, catW, catH, world, "top");
       if (!target) continue;
 
       await runCatMove(target);
