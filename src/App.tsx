@@ -3,12 +3,22 @@ import { CatArt } from "./components/CatArt";
 import { Dock } from "./components/Dock";
 import { Ticket, type TileLayout } from "./components/Ticket";
 import { WinnerCard } from "./components/WinnerCard";
-import { clamp, findSpot, normalizeNames, pickIndex, overlaps, type Area, type Rect } from "./logic";
+import {
+  CAT_MOVE_MS,
+  clamp,
+  DEFAULT_DRAW_MS,
+  findSpot,
+  normalizeNames,
+  pickIndex,
+  planDraw,
+  overlaps,
+  type Area,
+  type Rect,
+} from "./logic";
 import { SAMPLE_NAMES } from "./names";
 
 const STORAGE_KEY="***";
 const MAX_NAMES = 200;
-const MAX_TOUR = 24;
 const GAP = 18;
 const MARGIN = 18;
 
@@ -360,18 +370,13 @@ export default function App() {
       return;
     }
 
-    // Visit every name (capped for very large lists), with the winner last.
-    const pool = names.filter((n) => n !== winnerName);
-    for (let i = pool.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-    const tour = pool.slice(0, MAX_TOUR - 1).concat(winnerName);
+    // Plan a random subset that fits the default draw time, with the winner last.
+    const plan = planDraw(names, winnerName, DEFAULT_DRAW_MS);
 
-    for (const name of tour) {
+    for (const stop of plan.tour) {
       if (id !== drawIdRef.current) return;
 
-      const tile = tiles.find((t) => t.name === name);
+      const tile = tiles.find((t) => t.name === stop.name);
       if (!tile) continue;
 
       const catW = cat?.offsetWidth || 84;
@@ -385,14 +390,14 @@ export default function App() {
           x: tile.x + tile.w / 2 - catW / 2,
           y: aboveY,
         },
-        { duration: 1100 },
+        { duration: CAT_MOVE_MS },
       );
 
       if (id !== drawIdRef.current) return;
       // Pause on the name so the stop reads as a visit, not a fly-by.
-      setHighlighted(name);
-      // Dwell randomly between 0.8 and 2 seconds so the cat looks like it's deciding.
-      await sleep(800 + Math.random() * 1200);
+      setHighlighted(stop.name);
+      // Reuse the planned pause so the draw stays within the time budget.
+      await sleep(stop.pauseMs);
     }
 
     if (id !== drawIdRef.current) return;

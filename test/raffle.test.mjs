@@ -8,7 +8,20 @@ const result = await build({
   write: false,
 });
 
-const { findSpot, normalizeNames, overlaps, pickIndex, fontFor, clamp } = await import(
+const {
+  BITE_MS,
+  CAT_MOVE_MS,
+  DEFAULT_DRAW_MS,
+  MAX_NAME_PAUSE_MS,
+  MIN_NAME_PAUSE_MS,
+  findSpot,
+  fontFor,
+  normalizeNames,
+  overlaps,
+  pickIndex,
+  planDraw,
+  clamp,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
 );
 
@@ -72,5 +85,34 @@ assert.equal(clamp(5, 0, 10), 5);
 assert.equal(clamp(-1, 0, 10), 0);
 assert.equal(clamp(99, 0, 10), 10);
 assert.equal(clamp(5, 10, 0), 10);
+
+// Draw planner: winner last, random subset, planned time within the budget.
+const manyNames = Array.from({ length: 200 }, (_, i) => `Name ${i + 1}`);
+const winner = manyNames[42];
+const lengths = new Set();
+for (let i = 0; i < 200; i += 1) {
+  const plan = planDraw(manyNames, winner, DEFAULT_DRAW_MS);
+  assert.equal(plan.tour[plan.tour.length - 1].name, winner, "winner must be last");
+  assert.ok(plan.tour.length > 1, "should visit more than just the winner");
+  assert.ok(plan.tour.length < manyNames.length, "should not visit every name");
+  assert.ok(plan.plannedMs <= DEFAULT_DRAW_MS, "plan must stay within the time budget");
+  assert.equal(new Set(plan.tour.map((stop) => stop.name)).size, plan.tour.length);
+  for (const stop of plan.tour) {
+    assert.ok(
+      stop.pauseMs >= MIN_NAME_PAUSE_MS && stop.pauseMs < MAX_NAME_PAUSE_MS,
+      "pause should be between 0.8 and 2 seconds",
+    );
+  }
+  const sum =
+    plan.tour.reduce((total, stop) => total + CAT_MOVE_MS + stop.pauseMs, 0) + BITE_MS;
+  assert.ok(Math.abs(sum - plan.plannedMs) < 1e-9, "planned time should match the tour");
+  lengths.add(plan.tour.length);
+}
+assert.ok(lengths.size > 1, "tour length should vary between draws");
+
+// A single name still produces a valid one-stop plan.
+const soloPlan = planDraw(["Solo"], "Solo", DEFAULT_DRAW_MS);
+assert.deepEqual(soloPlan.tour.map((stop) => stop.name), ["Solo"]);
+assert.ok(soloPlan.plannedMs <= DEFAULT_DRAW_MS);
 
 console.log("logic: all tests passed");

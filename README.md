@@ -3,8 +3,8 @@
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
 rectangle sized to fit just that name. A cat with a side-body and front-facing
 face walks around the ground with animated legs, tail, ears and eyes, sized to
-each ticket, visits every name, lands on the winning ticket and bites it when
-you draw.
+each ticket, visits a random subset of names, lands on the winning ticket and
+bites it when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -28,9 +28,12 @@ from `main` via `.github/workflows/deploy.yml`.
 
 ## Use
 
-- **Draw winner** (or press `Space`): the cat walks from name to name,
-  visiting every name (roughly 25–35 seconds for 12 names), then lands on
+- **Draw winner** (or press `Space`): the cat visits a random subset of
+  names over a default 20 seconds, including travel and pauses, then lands on
   the winning ticket and bites it. A winner card and confetti show the winner.
+- **Draw length**: defaults to 20 seconds, including travel and pauses; the
+  cat always ends on the winner. Change `DEFAULT_DRAW_MS` in `src/logic.ts`
+  to adjust it.
 - The cat sits behind each ticket (ticket in front, name readable), about 1.6x
   the ticket width, so its head and legs peek around the name.
 - **Add a name**: adds it to the board and saves it in that browser's
@@ -49,7 +52,7 @@ from `main` via `.github/workflows/deploy.yml`.
 - `src/components/Ticket.tsx` — ticket box and per-name font sizing
 - `src/components/WinnerCard.tsx` — the big winner reveal card
 - `src/components/Dock.tsx` — add/draw/reset controls
-- `src/logic.ts` — collision-free placement, picking, font sizing
+- `src/logic.ts` — collision-free placement, draw planning, picking, font sizing
 - `src/styles.css` — ground, tickets, cat animation, dock, winner card
 
 ## Change the sample names

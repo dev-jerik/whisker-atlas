@@ -1,3 +1,10 @@
+export const CAT_MOVE_MS = 1100;
+export const MIN_NAME_PAUSE_MS = 800;
+export const MAX_NAME_PAUSE_MS = 2000;
+export const BITE_MS = 650;
+export const DEFAULT_DRAW_MS = 20000;
+export const PLAN_SLACK_MS = 250;
+
 export interface Rect {
   x: number;
   y: number;
@@ -64,6 +71,51 @@ export function pickIndex(count: number, random: () => number = Math.random): nu
   if (count <= 0) return -1;
   const safeRandom = Math.min(Math.max(random(), 0), 0.999999999);
   return Math.floor(safeRandom * count);
+}
+
+export interface TourStop {
+  name: string;
+  pauseMs: number;
+}
+
+export interface DrawPlan {
+  tour: TourStop[];
+  plannedMs: number;
+}
+
+function randomPauseMs(): number {
+  return MIN_NAME_PAUSE_MS + Math.random() * (MAX_NAME_PAUSE_MS - MIN_NAME_PAUSE_MS);
+}
+
+// Build a random subset of names that fits the time budget, with the winner
+// last. Each stop plans the same pause the draw will use, so the total time
+// (travel + pauses + bite) stays within the limit.
+export function planDraw(
+  names: readonly string[],
+  winnerName: string,
+  budgetMs: number,
+): DrawPlan {
+  const limit = Math.max(0, budgetMs - PLAN_SLACK_MS);
+  const others = names.filter((name) => name !== winnerName);
+  for (let i = others.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [others[i], others[j]] = [others[j], others[i]];
+  }
+
+  const winnerPause = randomPauseMs();
+  const tour: TourStop[] = [];
+  let elapsed = CAT_MOVE_MS + winnerPause + BITE_MS;
+
+  for (const name of others) {
+    const pause = randomPauseMs();
+    const cost = CAT_MOVE_MS + pause;
+    if (elapsed + cost > limit) break;
+    tour.push({ name, pauseMs: pause });
+    elapsed += cost;
+  }
+
+  tour.push({ name: winnerName, pauseMs: winnerPause });
+  return { tour, plannedMs: elapsed };
 }
 
 export function normalizeNames(raw: readonly unknown[]): string[] {
