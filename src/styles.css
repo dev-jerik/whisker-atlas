@@ -1,0 +1,564 @@
+:root {
+  --ink: #2b1a12;
+  --paper: #fff7e6;
+  --accent: #ffb020;
+  --green: #14523a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--green);
+  color: var(--ink);
+  font-family:
+    "Trebuchet MS", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The whole viewport is the ground. */
+#ground {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: #2f7d54;
+  background-image:
+    radial-gradient(circle at 16% 10%, rgba(255, 255, 255, 0.14), transparent 42%),
+    radial-gradient(circle at 84% 90%, rgba(0, 0, 0, 0.18), transparent 48%),
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 9px);
+}
+
+/* Tickets: just wide enough for their name. */
+.ticket {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  padding: 10px 16px 9px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf6, #ffe9bd);
+  color: var(--ink);
+  font-family: inherit;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow:
+    0 6px 0 #d8b98a,
+    0 12px 20px rgba(10, 25, 15, 0.22);
+  visibility: hidden;
+  will-change: transform;
+}
+
+.ticket::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px dashed rgba(43, 26, 18, 0.22);
+  border-radius: 9px;
+  pointer-events: none;
+}
+
+.ticket__text {
+  position: relative;
+  z-index: 1;
+}
+
+.ticket.is-winner {
+  z-index: 8;
+  background: linear-gradient(180deg, #fff2c9, #ffc857);
+  border-color: #8a4b0d;
+  animation: winner-glow 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes winner-glow {
+  from {
+    box-shadow:
+      0 0 0 3px rgba(255, 176, 32, 0.25),
+      0 8px 0 #b9761c,
+      0 16px 26px rgba(10, 25, 15, 0.28);
+  }
+  to {
+    box-shadow:
+      0 0 0 9px rgba(255, 176, 32, 0.55),
+      0 8px 0 #b9761c,
+      0 16px 26px rgba(10, 25, 15, 0.28);
+  }
+}
+
+/* The cat: a real SVG, front-facing, with animated legs, tail, ears and eyes. */
+.cat {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  width: clamp(140px, 16vw, 220px);
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform;
+  filter: drop-shadow(0 8px 10px rgba(10, 25, 15, 0.28));
+}
+
+.cat-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cat-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cat .leg {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+
+.cat .tail {
+  transform-box: fill-box;
+  transform-origin: 92% 96%;
+  animation: tail-sway 3.4s ease-in-out infinite alternate;
+}
+
+.cat .ear {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ear-twitch 7.5s ease-in-out infinite;
+}
+
+.cat .ear-right {
+  animation-delay: 1.1s;
+}
+
+.cat .eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 6.2s infinite;
+}
+
+.cat .eye-right {
+  animation-delay: 0.12s;
+}
+
+.cat .pupil {
+  animation: look 7.5s ease-in-out infinite;
+}
+
+.cat .head {
+  animation: head-idle 6.5s ease-in-out infinite alternate;
+}
+
+.cat.is-walking .leg {
+  animation: leg-swing 380ms ease-in-out infinite alternate;
+}
+
+.cat.is-walking .leg-far {
+  animation-direction: alternate-reverse;
+}
+
+.cat.is-walking .leg-near.leg-left {
+  animation-delay: 0s;
+}
+
+.cat.is-walking .leg-far.leg-right {
+  animation-delay: 0s;
+}
+
+.cat.is-walking .leg-near.leg-right {
+  animation-delay: 190ms;
+}
+
+.cat.is-walking .leg-far.leg-left {
+  animation-delay: 190ms;
+}
+
+.cat.is-walking .cat-art svg {
+  animation: cat-bob 380ms ease-in-out infinite alternate;
+}
+
+.cat.is-walking .head {
+  animation: head-bob 380ms ease-in-out infinite alternate;
+}
+
+.cat.is-jumping .cat-art svg {
+  animation: cat-stretch 980ms ease-in-out;
+}
+
+.cat.is-jumping .leg {
+  animation: leg-tuck 980ms ease-in-out;
+}
+
+@keyframes tail-sway {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes ear-twitch {
+  0%,
+  86%,
+  100% {
+    transform: rotate(0);
+  }
+  89% {
+    transform: rotate(-9deg);
+  }
+  92% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes look {
+  0%,
+  55%,
+  100% {
+    transform: translateX(0);
+  }
+  12% {
+    transform: translateX(-4px);
+  }
+  30% {
+    transform: translateX(3px);
+  }
+  45% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes head-idle {
+  from {
+    transform: rotate(-1.2deg);
+  }
+  to {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes leg-swing {
+  from {
+    transform: rotate(-20deg);
+  }
+  to {
+    transform: rotate(20deg);
+  }
+}
+
+@keyframes leg-tuck {
+  from {
+    transform: rotate(0) translateY(0);
+  }
+  to {
+    transform: rotate(-12deg) translateY(-3px);
+  }
+}
+
+@keyframes cat-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(4px);
+  }
+}
+
+@keyframes head-bob {
+  from {
+    transform: translateY(0) rotate(0);
+  }
+  to {
+    transform: translateY(-4px) rotate(-1.5deg);
+  }
+}
+
+@keyframes cat-stretch {
+  0% {
+    transform: scale(1, 1);
+  }
+  40% {
+    transform: scale(1.06, 0.93);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+/* Bottom dock: add a name, draw, reset. */
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  background: rgba(255, 249, 236, 0.94);
+  border: 3px solid var(--ink);
+  border-radius: 22px;
+  box-shadow: 0 12px 30px rgba(8, 20, 12, 0.3);
+  backdrop-filter: blur(8px);
+}
+
+.count {
+  padding: 0 4px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.add input {
+  width: min(220px, 42vw);
+  padding: 10px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  outline: none;
+}
+
+.add input:focus {
+  box-shadow: 0 0 0 4px rgba(255, 176, 32, 0.45);
+}
+
+.add input.is-shake {
+  animation: shake 320ms ease-in-out;
+}
+
+.btn {
+  padding: 10px 16px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease;
+}
+
+.btn:hover {
+  background: #ffffff;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn--primary {
+  background: var(--accent);
+}
+
+.btn--primary:hover {
+  background: #ffbf45;
+}
+
+.btn--icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
+}
+
+/* Winner announcement. */
+.banner {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(92vw, 900px);
+  padding: 14px 26px 16px;
+  background: var(--ink);
+  color: #fff7e6;
+  border: 3px solid #ffd27a;
+  border-radius: 20px;
+  box-shadow: 0 18px 40px rgba(8, 20, 12, 0.4);
+  text-align: center;
+  animation: banner-in 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.banner__label {
+  color: #ffd27a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.banner__name {
+  font-size: clamp(28px, 5vw, 54px);
+  font-weight: 900;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* Confetti burst when the winner is locked in. */
+.confetti {
+  position: fixed;
+  top: -24px;
+  z-index: 70;
+  width: 10px;
+  height: 16px;
+  border-radius: 2px;
+  pointer-events: none;
+  animation: confetti-fall 1.9s ease-in forwards;
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .dock {
+    left: 12px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    transform: none;
+    border-radius: 20px;
+  }
+
+  .add {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .add input {
+    flex: 1;
+    width: auto;
+  }
+
+  .banner {
+    top: max(12px, env(safe-area-inset-top));
+    padding: 12px 18px 14px;
+  }
+}
+
+@media (max-width: 420px) {
+  .count {
+    font-size: 14px;
+  }
+
+  .btn {
+    padding: 9px 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket,
+  .cat,
+  .cat .tail,
+  .cat .ear,
+  .cat .eye,
+  .cat .pupil,
+  .cat .head,
+  .cat .leg,
+  .cat-art svg,
+  .btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}

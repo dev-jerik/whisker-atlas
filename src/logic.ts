@@ -21,12 +21,6 @@ export function overlaps(a: Rect, b: Rect, gap = 0): boolean {
   );
 }
 
-/**
- * Find a gap for a w x h rectangle inside `area`, avoiding placed rects.
- * `area.maxX/maxY` are the largest allowed top-left coordinates.
- * Falls back to a coarse scan, then reports ok: false when there is genuinely
- * no room (caller decides whether to overlap or re-scatter everything).
- */
 export function findSpot(
   w: number,
   h: number,
@@ -72,7 +66,6 @@ export function pickIndex(count: number, random: () => number = Math.random): nu
   return Math.floor(safeRandom * count);
 }
 
-/** Trim, collapse spaces, drop blanks and de-duplicate case-insensitively. */
 export function normalizeNames(raw: readonly unknown[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -88,4 +81,13 @@ export function normalizeNames(raw: readonly unknown[]): string[] {
   }
 
   return out;
+}
+
+export function fontFor(name: string): number {
+  const overflow = Math.max(0, name.length - 14);
+  return Math.max(11, Math.round(19 - overflow * 0.55));
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return max < min ? min : Math.min(Math.max(value, min), max);
 }

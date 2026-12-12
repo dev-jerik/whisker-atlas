@@ -8,7 +8,7 @@ const result = await build({
   write: false,
 });
 
-const { findSpot, normalizeNames, overlaps, pickIndex } = await import(
+const { findSpot, normalizeNames, overlaps, pickIndex, fontFor, clamp } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
 );
 
@@ -61,5 +61,16 @@ assert.deepEqual(
   normalizeNames(["  Ann ", "ann", "Bob\t  Smith", "", "   ", 42, null, {}]),
   ["Ann", "Bob Smith"],
 );
+
+// Font sizing shrinks long names but never below the readable minimum.
+assert.equal(fontFor("Alex"), 19);
+assert.equal(fontFor("x".repeat(14)), 19);
+assert.equal(fontFor("x".repeat(30)), 11);
+
+// Clamping handles min > max safely.
+assert.equal(clamp(5, 0, 10), 5);
+assert.equal(clamp(-1, 0, 10), 0);
+assert.equal(clamp(99, 0, 10), 10);
+assert.equal(clamp(5, 10, 0), 10);
 
 console.log("logic: all tests passed");

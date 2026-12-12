@@ -1,10 +1,11 @@
 # Raffle Picker
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
-rectangle sized to fit just that name. A cat walks smoothly and jumps around the
-ground, then ends up beside the winner when you draw.
+rectangle sized to fit just that name. A cat walks and jumps around the ground
+with animated legs, tail, ears and eyes, then lands on the winning ticket when
+you draw.
 
-No backend, no database. TypeScript + CSS, built to a single `app.js`.
+React + TypeScript + Vite with plain CSS. No backend, no database.
 
 ## Run it
 
@@ -13,7 +14,7 @@ npm install
 npm run dev
 ```
 
-Open the URL esbuild prints (usually http://localhost:8080).
+Open http://localhost:5173/raffle-picker/
 
 Production build:
 
@@ -21,25 +22,37 @@ Production build:
 npm run build
 ```
 
-This type-checks and writes the minified `app.js` that `index.html` loads.
+This type-checks and writes `dist/`. GitHub Pages builds and deploys that folder
+from `main` via `.github/workflows/deploy.yml`.
 
 ## Use
 
-- **Draw winner** (or press `Space`): the cat walks/jumps around the tickets and
-  finishes beside the winning ticket, with a banner and confetti.
+- **Draw winner** (or press `Space`): the cat takes several walking/jumping hops
+  (about 8–10 seconds), then lands on the winning ticket. A banner and confetti
+  show the winner.
 - **Add a name**: adds it to the board and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
   list caps at 200 names.
 - **Reset**: restores the 12 sample names and clears the saved list.
 - Tickets scatter randomly on load, when a new name needs a spot, and after a
-  resize. They keep a gap and stay clear of the control dock.
+  resize. They keep a gap and stay clear of the control dock. The cat idles on
+  free spots and never covers a ticket while wandering.
+
+## How it's organized
+
+- `src/App.tsx` — board state, scattering, draw sequence, cat movement queue
+- `src/components/CatArt.tsx` — front-facing SVG cat with animated legs, tail,
+  ears and eyes
+- `src/components/Ticket.tsx` — ticket box and per-name font sizing
+- `src/components/Dock.tsx` — add/draw/reset controls
+- `src/logic.ts` — collision-free placement, picking, font sizing
+- `src/styles.css` — ground, tickets, cat animation, dock, banner
 
 ## Change the sample names
 
-Edit `src/names.ts`, then:
+Edit `src/names.ts`, then commit and push:
 
 ```bash
-npm run build
 git add .
 git commit -m "Update raffle names"
 git push
