@@ -29,7 +29,7 @@ import { SAMPLE_NAMES } from "./names";
 const STORAGE_KEY="***";
 const MAX_NAMES = 500;
 const DRAW_CARD_LINGER = 650;
-const VISIT_MIN_MS = 1000;
+const VISIT_MIN_MS = 800;
 const VISIT_MAX_MS = 2000;
 const CAT_SPEED = 300;
 
