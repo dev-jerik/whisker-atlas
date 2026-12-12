@@ -405,21 +405,6 @@ export default function App() {
     setHighlighted(null);
     setWinner(winnerName);
     setShowCard(true);
-
-    // Bring the cat inside the winner card once it renders.
-    await sleep(120);
-    const card = document.querySelector('.winner-card');
-    const cardRect = card?.getBoundingClientRect();
-    if (cardRect) {
-      const x = cardRect.x + cardRect.width / 2 - catSize.current.w / 2;
-      const y = cardRect.bottom - catSize.current.h - 16;
-      if (cat) {
-        cat.style.zIndex = '100';
-        catPos.current = { x, y };
-        cat.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-      }
-    }
-
     confetti();
     idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
@@ -519,12 +504,15 @@ export default function App() {
             isBiting={bitingName === name}
           />
         ))}
-        <div ref={catRef} className={bitingName ? "cat is-biting" : "cat"}>
+        <div
+          ref={catRef}
+          className={`cat${showCard ? " is-hidden" : ""}${bitingName ? " is-biting" : ""}`}
+        >
           <CatArt />
         </div>
       </main>
 
-      {showCard && winner && <WinnerCard name={winner} />}
+      {showCard && winner && <WinnerCard name={winner} showCat />}
       <Dock
         count={names.length}
         busy={busy}

@@ -579,6 +579,21 @@ body {
   pointer-events: none;
 }
 
+.winner-cat {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 84px;
+  height: 70px;
+  transform: translateX(-50%);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cat.is-hidden {
+  opacity: 0;
+}
+
 .winner-card__label {
   color: #8a4b0d;
   font-size: 14px;
