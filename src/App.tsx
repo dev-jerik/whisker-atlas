@@ -502,7 +502,21 @@ export default function App() {
       const tile = tiles.find((t) => t.name === name);
       if (!tile) continue;
 
-      const target = findCatTarget(tile, obstacles, catW, catH, world, "on");
+      const ticketEl = worldRef.current
+        ? Array.from(worldRef.current.querySelectorAll<HTMLElement>(".ticket")).find(
+            (el) => el.dataset.name === name,
+          )
+        : undefined;
+      const textEl = ticketEl?.querySelector<HTMLElement>(".ticket__text");
+      const targetRect = textEl
+        ? {
+            x: tile.x + textEl.offsetLeft,
+            y: tile.y + textEl.offsetTop,
+            w: textEl.offsetWidth,
+            h: textEl.offsetHeight,
+          }
+        : tile;
+      const target = findCatTarget(targetRect, obstacles, catW, catH, world, "on");
       if (!target) continue;
 
       await runCatMove(target);
