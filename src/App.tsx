@@ -376,12 +376,8 @@ export default function App() {
 
       setHighlighted(name);
 
-      const catW = tile.w * 1.6;
-      const catH = catW * (200 / 240);
-      if (cat) {
-        cat.style.width = `${catW}px`;
-        cat.style.height = `${catH}px`;
-      }
+      const catW = cat?.offsetWidth || 84;
+      const catH = cat?.offsetHeight || 70;
       catSize.current = { w: catW, h: catH };
 
       await runCatMove(

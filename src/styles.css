@@ -216,8 +216,8 @@ body {
   top: 0;
   left: 0;
   z-index: 30;
-  width: 110px;
-  height: 92px;
+  width: 84px;
+  height: 70px;
   aspect-ratio: 240 / 200;
   pointer-events: none;
   transform: translate3d(-9999px, -9999px, 0);
