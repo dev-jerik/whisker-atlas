@@ -10,6 +10,7 @@ import {
   DRAW_LENGTH_OPTIONS,
   findSpot,
   normalizeNames,
+  packTiles,
   pickIndex,
   planDraw,
   overlaps,
@@ -104,27 +105,42 @@ export default function App() {
       ]),
     );
 
+    const entries = list
+      .map((name) => {
+        const el = byName.get(name);
+        if (!el) return null;
+        return { name, w: el.offsetWidth, h: el.offsetHeight };
+      })
+      .filter((entry): entry is { name: string; w: number; h: number } => entry !== null);
+    if (entries.length === 0) return [];
+
     const placed: Rect[] = [];
     const out: TileLayout[] = [];
 
-    for (const name of list) {
-      const el = byName.get(name);
-      if (!el) continue;
-
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
+    for (const entry of entries) {
       const bounds: Area = {
         minX: MARGIN,
         minY: MARGIN,
-        maxX: area.w - MARGIN - w,
-        maxY: area.h - area.dockH - MARGIN - h,
+        maxX: area.w - MARGIN - entry.w,
+        maxY: area.h - area.dockH - MARGIN - entry.h,
       };
-      const spot = findSpot(w, h, placed, bounds, GAP, Math.random);
-      const x = spot.ok ? spot.x : bounds.minX;
-      const y = spot.ok ? spot.y : bounds.minY;
+      const spot = findSpot(entry.w, entry.h, placed, bounds, GAP, Math.random);
+      if (!spot.ok) {
+        // Free spots ran out: repack everything on shelves so no names overlap.
+        return packTiles(
+          entries,
+          {
+            minX: MARGIN,
+            minY: MARGIN,
+            maxX: area.w - MARGIN,
+            maxY: area.h - area.dockH - MARGIN,
+          },
+          GAP,
+        );
+      }
 
-      placed.push({ x, y, w, h });
-      out.push({ name, x, y, w, h });
+      placed.push({ x: spot.x, y: spot.y, w: entry.w, h: entry.h });
+      out.push({ name: entry.name, x: spot.x, y: spot.y, w: entry.w, h: entry.h });
     }
 
     return out;

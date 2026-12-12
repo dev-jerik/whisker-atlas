@@ -119,6 +119,98 @@ export function planDraw(
   return { tour, plannedMs: elapsed };
 }
 
+export interface LayoutItem {
+  name: string;
+  w: number;
+  h: number;
+}
+
+export interface LayoutTile {
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scale?: number;
+}
+
+interface ShelfLayout {
+  tiles: LayoutTile[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+// Pack tiles into rows, wrapping when a row would overflow. This is the
+// fallback when free spots run out: it guarantees a non-overlapping board
+// instead of stacking tiles at the same corner.
+function shelfLayout(items: readonly LayoutItem[], bounds: Area, gap: number): ShelfLayout {
+  const sorted = [...items].sort((a, b) => b.h - a.h || b.w - a.w);
+  const contentWidth = Math.max(0, bounds.maxX - bounds.minX);
+  const tiles: LayoutTile[] = [];
+  let x = bounds.minX;
+  let y = bounds.minY;
+  let rowHeight = 0;
+  let rowWidth = 0;
+
+  for (const item of sorted) {
+    const w = Math.max(0, item.w);
+    const h = Math.max(0, item.h);
+    if (w === 0 || h === 0) continue;
+
+    if (rowWidth > 0 && x + gap + w > bounds.minX + contentWidth) {
+      y += rowHeight + gap;
+      x = bounds.minX;
+      rowWidth = 0;
+      rowHeight = 0;
+    }
+
+    tiles.push({ name: item.name, x, y, w, h, scale: 1 });
+    x += w;
+    rowWidth = x - bounds.minX;
+    rowHeight = Math.max(rowHeight, h);
+  }
+
+  return {
+    tiles,
+    minX: bounds.minX,
+    minY: bounds.minY,
+    maxX: tiles.reduce((max, tile) => Math.max(max, tile.x + tile.w), bounds.minX),
+    maxY: tiles.reduce((max, tile) => Math.max(max, tile.y + tile.h), bounds.minY),
+  };
+}
+
+// Pack every tile without overlaps. If the board is too small for the natural
+// sizes, scale the whole layout down rather than letting tiles collide.
+export function packTiles(
+  items: readonly LayoutItem[],
+  bounds: Area,
+  gap: number,
+): LayoutTile[] {
+  if (items.length === 0) return [];
+  const natural = shelfLayout(items, bounds, gap);
+  if (natural.tiles.length === 0) return [];
+  if (natural.maxX <= bounds.maxX && natural.maxY <= bounds.maxY) {
+    return natural.tiles;
+  }
+
+  const scale = Math.min(
+    1,
+    (bounds.maxX - bounds.minX) / Math.max(1, natural.maxX - natural.minX),
+    (bounds.maxY - bounds.minY) / Math.max(1, natural.maxY - natural.minY),
+  );
+
+  return natural.tiles.map((tile) => ({
+    name: tile.name,
+    x: bounds.minX + (tile.x - natural.minX) * scale,
+    y: bounds.minY + (tile.y - natural.minY) * scale,
+    w: tile.w * scale,
+    h: tile.h * scale,
+    scale,
+  }));
+}
+
 export function normalizeNames(raw: readonly unknown[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

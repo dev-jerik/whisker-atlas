@@ -1,10 +1,10 @@
 # Whisker Atlas
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
-rectangle sized to fit just that name. A cat with a side-body and front-facing
-face walks around the ground with animated legs, tail, ears and eyes, sized to
-each ticket, visits a random subset of names, lands on the winning ticket and
-bites it when you draw.
+rectangle sized to fit just that name; tickets never overlap. A cat with a
+side-body and front-facing face walks around the ground with animated legs,
+tail, ears and eyes, sized to each ticket, visits a random subset of names,
+lands on the winning ticket and bites it when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -41,8 +41,9 @@ from `main` via `.github/workflows/deploy.yml`.
   list caps at 200 names.
 - **Reset**: restores the 12 sample names and clears the saved list.
 - Tickets scatter randomly on load, when a new name needs a spot, and after a
-  resize. They keep a gap and stay clear of the control dock. The cat idles on
-  free spots and never covers a ticket while wandering.
+  resize. They keep a gap and stay clear of the control dock. If the board runs
+  out of room, names pack into rows or scale down to fit, so tickets never
+  overlap. The cat walks behind tickets, so names stay readable.
 
 ## How it's organized
 
@@ -52,7 +53,7 @@ from `main` via `.github/workflows/deploy.yml`.
 - `src/components/Ticket.tsx` — ticket box and per-name font sizing
 - `src/components/WinnerCard.tsx` — the big winner reveal card
 - `src/components/Dock.tsx` — add/draw/reset controls
-- `src/logic.ts` — collision-free placement, draw planning, picking, font sizing
+- `src/logic.ts` — collision-free placement, shelf packing/scaling, draw planning, picking, font sizing
 - `src/styles.css` — ground, tickets, cat animation, dock, winner card
 
 ## Change the sample names

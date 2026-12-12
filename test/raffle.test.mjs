@@ -21,6 +21,7 @@ const {
   overlaps,
   pickIndex,
   planDraw,
+  packTiles,
   clamp,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
@@ -124,5 +125,62 @@ assert.ok(longPlan.plannedMs <= 30000);
 const soloPlan = planDraw(["Solo"], "Solo", DEFAULT_DRAW_MS);
 assert.deepEqual(soloPlan.tour.map((stop) => stop.name), ["Solo"]);
 assert.ok(soloPlan.plannedMs <= DEFAULT_DRAW_MS);
+
+// Packing: shelves never overlap, and tight boards scale instead of colliding.
+function assertPacked(tiles, bounds) {
+  for (const tile of tiles) {
+    assert.ok(tile.x >= bounds.minX - 0.001, `${tile.name} is left of the board`);
+    assert.ok(tile.y >= bounds.minY - 0.001, `${tile.name} is above the board`);
+    assert.ok(tile.x + tile.w <= bounds.maxX + 0.001, `${tile.name} is past the right edge`);
+    assert.ok(tile.y + tile.h <= bounds.maxY + 0.001, `${tile.name} is past the bottom edge`);
+  }
+  for (let i = 0; i < tiles.length; i += 1) {
+    for (let j = i + 1; j < tiles.length; j += 1) {
+      const a = tiles[i];
+      const b = tiles[j];
+      const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+      const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+      assert.ok(x <= 0.001 || y <= 0.001, `${a.name} and ${b.name} overlap`);
+    }
+  }
+}
+
+const smallBounds = { minX: 18, minY: 18, maxX: 780 - 18, maxY: 380 - 208 - 18 };
+const smallItems = Array.from({ length: 12 }, (_, i) => ({ name: `N${i}`, w: 84, h: 45 }));
+const smallPacked = packTiles(smallItems, smallBounds, 18);
+assert.equal(smallPacked.length, 12);
+assertPacked(smallPacked, smallBounds);
+
+const tightBounds = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
+const tightItems = Array.from({ length: 50 }, (_, i) => ({ name: `N${i}`, w: 80, h: 40 }));
+const tightPacked = packTiles(tightItems, tightBounds, 10);
+assert.equal(tightPacked.length, 50);
+assertPacked(tightPacked, tightBounds);
+const packedScale = tightPacked[0].scale ?? 1;
+assert.ok(packedScale < 1, "an oversized board should be scaled");
+for (const tile of tightPacked) {
+  const item = tightItems.find((entry) => entry.name === tile.name);
+  assert.ok(item);
+  assert.ok(Math.abs(tile.w - item.w * packedScale) < 0.001);
+  assert.ok(Math.abs(tile.h - item.h * packedScale) < 0.001);
+}
+assert.ok(smallPacked.every((tile) => (tile.scale ?? 1) === 1), "a fitting board should stay natural size");
+
+for (let i = 0; i < 200; i += 1) {
+  const bounds = {
+    minX: 0,
+    minY: 0,
+    maxX: 100 + Math.random() * 400,
+    maxY: 100 + Math.random() * 300,
+  };
+  const items = Array.from({ length: 5 + Math.floor(Math.random() * 30) }, (_, j) => ({
+    name: `N${j}`,
+    w: 20 + Math.random() * 120,
+    h: 20 + Math.random() * 60,
+  }));
+  const laid = packTiles(items, bounds, 10);
+  assert.equal(laid.length, items.length);
+  assertPacked(laid, bounds);
+}
 
 console.log("logic: all tests passed");

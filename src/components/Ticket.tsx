@@ -7,6 +7,7 @@ export interface TileLayout {
   y: number;
   w: number;
   h: number;
+  scale?: number;
 }
 
 interface TicketProps {
@@ -40,10 +41,11 @@ export function Ticket({
       style={
         layout
           ? {
-              transform: `translate3d(${layout.x}px, ${layout.y}px, 0)`,
-              visibility: "visible",
-              fontSize: `${fontFor(name)}px`,
-            }
+            transform: `translate3d(${layout.x}px, ${layout.y}px, 0) scale(${layout.scale ?? 1})`,
+            transformOrigin: "top left",
+            visibility: "visible",
+            fontSize: `${fontFor(name)}px`,
+          }
           : {
               transform: "translate3d(-9999px, -9999px, 0)",
               visibility: "hidden",

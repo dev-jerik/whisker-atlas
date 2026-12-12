@@ -136,7 +136,7 @@ body {
 
 /* The cat bites the winner: head chomp, squash, and an impact ring. */
 .cat.is-biting {
-  z-index: 30;
+  z-index: 3;
 }
 
 .cat.is-biting .head {
@@ -215,7 +215,7 @@ body {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 30;
+  z-index: 3;
   width: 84px;
   height: 70px;
   aspect-ratio: 240 / 200;
