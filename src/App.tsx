@@ -29,7 +29,8 @@ import { SAMPLE_NAMES } from "./names";
 const STORAGE_KEY="***";
 const MAX_NAMES = 500;
 const DRAW_CARD_LINGER = 650;
-const VISIT_LINGER = 450;
+const VISIT_MIN_MS = 1000;
+const VISIT_MAX_MS = 2000;
 const CAT_SPEED = 300;
 
 function loadNames(): string[] {
@@ -511,7 +512,8 @@ export default function App() {
 
       setHighlighted(name);
       lastVisited = name;
-      await sleep(Math.min(VISIT_LINGER, Math.max(0, deadline - performance.now())));
+      const thinkTime = VISIT_MIN_MS + Math.random() * (VISIT_MAX_MS - VISIT_MIN_MS);
+      await sleep(Math.min(thinkTime, Math.max(0, deadline - performance.now())));
     }
 
     if (id !== drawIdRef.current) return;
