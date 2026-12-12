@@ -1,7 +1,9 @@
 import { SAMPLE_NAMES } from "./names";
-import { layoutGrid, normalizeNames, pickIndex } from "./raffle";
+import { findSpot, normalizeNames, overlaps, pickIndex } from "./logic";
+import type { Area, Rect } from "./logic";
 
-const board = document.querySelector<HTMLElement>("#board")!;
+const ground = document.querySelector<HTMLElement>("#ground")!;
+const dock = document.querySelector<HTMLElement>("#dock")!;
 const drawBtn = document.querySelector<HTMLButtonElement>("#drawBtn")!;
 const addForm = document.querySelector<HTMLFormElement>("#addForm")!;
 const nameInput = document.querySelector<HTMLInputElement>("#nameInput")!;
@@ -9,50 +11,45 @@ const countEl = document.querySelector<HTMLElement>("#count")!;
 const resetBtn = document.querySelector<HTMLButtonElement>("#resetBtn")!;
 const banner = document.querySelector<HTMLElement>("#banner")!;
 const winnerNameEl = document.querySelector<HTMLElement>("#winnerName")!;
-const emptyEl = document.querySelector<HTMLElement>("#empty")!;
+const catEl = document.querySelector<HTMLElement>("#cat")!;
 
-const STORAGE_KEY = "raffle-picker.names.v1";
+const STORAGE_KEY = "raffle-picker.names.v2";
 const MAX_NAMES = 200;
-const DRAW_TIME = 1050;
+const GAP = 18;
+const MARGIN = 18;
+const CAT_FALLBACK = { w: 140, h: 105 };
+
+interface Ticket {
+  el: HTMLElement;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface Point {
   x: number;
   y: number;
 }
 
-let names: string[] = loadNames();
-let tiles: HTMLElement[] = [];
-let busy = false;
-let layoutFrame = 0;
+const cat = {
+  el: catEl,
+  x: 0,
+  y: 0,
+  w: CAT_FALLBACK.w,
+  h: CAT_FALLBACK.h,
+  raf: 0,
+  busy: false,
+  resolve: null as (() => void) | null,
+};
 
-const cat = document.createElement("div");
-cat.className = "cat";
-cat.setAttribute("aria-hidden", "true");
-cat.innerHTML = `
-  <svg viewBox="0 0 120 100" xmlns="http://www.w3.org/2000/svg">
-    <path d="M86 74c16 2 24-10 20-26" fill="none" stroke="#f08a3c" stroke-width="9" stroke-linecap="round"/>
-    <ellipse cx="60" cy="72" rx="31" ry="24" fill="#ffb46b"/>
-    <ellipse cx="60" cy="76" rx="19" ry="15" fill="#ffe0bd"/>
-    <ellipse cx="41" cy="87" rx="11" ry="7" fill="#f49a4e"/>
-    <ellipse cx="79" cy="87" rx="11" ry="7" fill="#f49a4e"/>
-    <circle cx="60" cy="42" r="24" fill="#ffb46b"/>
-    <path d="M42 26 34 4 60 18Z" fill="#ffb46b"/>
-    <path d="M78 26 86 4 60 18Z" fill="#ffb46b"/>
-    <path d="M46 22 41 11 56 19Z" fill="#ff9db0"/>
-    <path d="M74 22 79 11 64 19Z" fill="#ff9db0"/>
-    <circle cx="51" cy="40" r="3.4" fill="#2b1a12"/>
-    <circle cx="69" cy="40" r="3.4" fill="#2b1a12"/>
-    <circle cx="52" cy="39" r="1.1" fill="#ffffff"/>
-    <circle cx="70" cy="39" r="1.1" fill="#ffffff"/>
-    <path d="M60 45l-4 4h8z" fill="#ff7b93"/>
-    <path d="M60 49q-4 5-8 1M60 49q4 5 8 1" fill="none" stroke="#2b1a12" stroke-width="1.6" stroke-linecap="round"/>
-    <g stroke="#2b1a12" stroke-width="1.4" stroke-linecap="round" opacity="0.4">
-      <path d="M36 45h-11M36 50h-11"/>
-      <path d="M84 45h11M84 50h11"/>
-    </g>
-  </svg>
-`;
-board.appendChild(cat);
+let names: string[] = loadNames();
+let tiles: Ticket[] = [];
+let busy = false;
+let drawId = 0;
+let idleTimer = 0;
+let resizeTimer = 0;
 
 function loadNames(): string[] {
   try {
@@ -75,83 +72,92 @@ function saveNames(): void {
   }
 }
 
-function gapFor(width: number, height: number): number {
-  return Math.round(Math.max(8, Math.min(16, Math.min(width, height) * 0.03)));
+function fontFor(name: string): number {
+  const overflow = Math.max(0, name.length - 14);
+  return Math.max(11, Math.round(19 - overflow * 0.55));
 }
 
-function tileCenter(tile: HTMLElement): Point {
-  const boardRect = board.getBoundingClientRect();
-  const tileRect = tile.getBoundingClientRect();
+function clamp(value: number, min: number, max: number): number {
+  return max < min ? min : Math.min(Math.max(value, min), max);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+function measureCat(): { w: number; h: number } {
+  cat.w = catEl.offsetWidth || CAT_FALLBACK.w;
+  cat.h = catEl.offsetHeight || CAT_FALLBACK.h;
+  return { w: cat.w, h: cat.h };
+}
+
+function setCatTransform(): void {
+  catEl.style.transform = `translate3d(${cat.x}px, ${cat.y}px, 0)`;
+}
+
+function areaFor(w: number, h: number): Area {
+  const width = ground.clientWidth || window.innerWidth;
+  const height = ground.clientHeight || window.innerHeight;
+  const dockHeight = dock.getBoundingClientRect().height || 80;
   return {
-    x: tileRect.left - boardRect.left + tileRect.width / 2 - cat.offsetWidth / 2,
-    y: tileRect.top - boardRect.top + tileRect.height / 2 - cat.offsetHeight / 2,
+    minX: MARGIN,
+    minY: MARGIN,
+    maxX: width - MARGIN - w,
+    maxY: height - dockHeight - MARGIN - h,
   };
 }
 
-function randomTileCenter(): Point {
-  const tile = tiles[Math.floor(Math.random() * tiles.length)];
-  return tile ? tileCenter(tile) : { x: 0, y: 0 };
-}
+function createTile(name: string): Ticket {
+  const el = document.createElement("div");
+  el.className = "ticket";
+  el.style.fontSize = `${fontFor(name)}px`;
 
-function setCatPos(point: Point): void {
-  const maxX = Math.max(0, board.clientWidth - cat.offsetWidth);
-  const maxY = Math.max(0, board.clientHeight - cat.offsetHeight);
-  const x = Math.min(Math.max(0, point.x), maxX);
-  const y = Math.min(Math.max(0, point.y), maxY);
-  cat.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-}
+  const text = document.createElement("span");
+  text.className = "ticket__text";
+  text.textContent = name;
+  el.append(text);
 
-function contentSize(): { width: number; height: number } {
-  const styles = getComputedStyle(board);
-  const horizontal =
-    parseFloat(styles.paddingLeft) + parseFloat(styles.paddingRight);
-  const vertical = parseFloat(styles.paddingTop) + parseFloat(styles.paddingBottom);
+  el.style.transform = "translate3d(-9999px, -9999px, 0)";
+  el.style.visibility = "hidden";
+  ground.appendChild(el);
+
   return {
-    width: Math.max(0, board.clientWidth - horizontal),
-    height: Math.max(0, board.clientHeight - vertical),
+    el,
+    name,
+    x: 0,
+    y: 0,
+    w: el.offsetWidth,
+    h: el.offsetHeight,
   };
 }
 
-function applyLayout(): void {
-  const { width, height } = contentSize();
-  const gap = gapFor(width, height);
-  const layout = layoutGrid(names.length, width, height, gap, 420);
-  const size = layout.size;
+function placeTile(tile: Ticket): void {
+  tile.el.style.transform = `translate3d(${tile.x}px, ${tile.y}px, 0)`;
+  tile.el.style.visibility = "visible";
+}
 
-  board.style.setProperty("--cols", String(layout.cols));
-  board.style.setProperty("--rows", String(layout.rows));
-  board.style.setProperty("--size", `${size}px`);
-  board.style.setProperty("--gap", `${gap}px`);
+function scatterAll(): void {
+  const placed: Rect[] = [];
 
-  const compact = size < 84;
   for (const tile of tiles) {
-    tile.classList.toggle("is-compact", compact);
-    tile.style.fontSize = `${Math.max(10, Math.min(24, size * 0.16))}px`;
+    const area = areaFor(tile.w, tile.h);
+    const spot = findSpot(tile.w, tile.h, placed, area, GAP, Math.random);
+    if (spot.ok) {
+      tile.x = spot.x;
+      tile.y = spot.y;
+    } else {
+      tile.x = area.minX + Math.random() * Math.max(0, area.maxX - area.minX);
+      tile.y = area.minY + Math.random() * Math.max(0, area.maxY - area.minY);
+    }
+    placed.push({ x: tile.x, y: tile.y, w: tile.w, h: tile.h });
+    placeTile(tile);
   }
+
+  keepCatInBounds();
 }
 
-function renderTiles(): void {
-  for (const tile of tiles) tile.remove();
-  tiles = names.map((name, index) => {
-    const tile = document.createElement("div");
-    tile.className = "ticket";
-
-    const number = document.createElement("span");
-    number.className = "ticket__no";
-    number.textContent = String(index + 1).padStart(2, "0");
-
-    const label = document.createElement("span");
-    label.className = "ticket__name";
-    label.textContent = name;
-
-    tile.append(number, label);
-    board.insertBefore(tile, cat);
-    return tile;
-  });
-
-  emptyEl.hidden = names.length > 0;
-  applyLayout();
-  updateCount();
+function buildTiles(): void {
+  for (const tile of tiles) tile.el.remove();
+  tiles = names.map((name) => createTile(name));
+  scatterAll();
 }
 
 function updateCount(): void {
@@ -161,49 +167,235 @@ function updateCount(): void {
 }
 
 function clearWinner(): void {
-  for (const tile of tiles) tile.classList.remove("is-winner");
+  for (const tile of tiles) tile.el.classList.remove("is-winner");
   banner.hidden = true;
 }
 
-function prepareCat(): void {
-  if (!cat.dataset.started) {
-    cat.dataset.started = "1";
-    setCatPos({ x: 8, y: Math.max(0, board.clientHeight - cat.offsetHeight - 8) });
-  }
-  cat.classList.add("is-working");
-  window.requestAnimationFrame(() => cat.classList.add("is-visible"));
+function shakeInput(): void {
+  nameInput.classList.remove("is-shake");
+  void nameInput.offsetWidth;
+  nameInput.classList.add("is-shake");
+  nameInput.focus();
 }
 
-function walkCatTo(tile: HTMLElement, duration: number): Promise<void> {
-  const target = tileCenter(tile);
-  const points: Point[] = [getCatPos()];
-
-  let guard = 0;
-  while (points.length < 6 && guard < 30) {
-    points.push(randomTileCenter());
-    guard += 1;
+function addName(raw: string): void {
+  const name = raw.replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!name) {
+    nameInput.focus();
+    return;
   }
-  points.push(target);
+
+  const duplicate = names.some(
+    (existing) => existing.toLocaleLowerCase() === name.toLocaleLowerCase(),
+  );
+
+  if (duplicate || names.length >= MAX_NAMES) {
+    shakeInput();
+    return;
+  }
+
+  names.push(name);
+  saveNames();
+
+  const tile = createTile(name);
+  tiles.push(tile);
+
+  const placed = tiles.slice(0, -1).map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
+  const spot = findSpot(tile.w, tile.h, placed, areaFor(tile.w, tile.h), GAP, Math.random);
+
+  if (spot.ok) {
+    tile.x = spot.x;
+    tile.y = spot.y;
+    placeTile(tile);
+  } else {
+    scatterAll();
+  }
+
+  nameInput.value = "";
+  updateCount();
+  nameInput.focus();
+}
+
+function reset(): void {
+  drawId += 1;
+  busy = false;
+  cancelCatMotion();
+
+  names = SAMPLE_NAMES.slice();
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+
+  clearWinner();
+  buildTiles();
+  placeCatIdle();
+  updateCount();
+  scheduleIdle(2000);
+}
+
+function moveTo(target: Point, opts: { jump?: boolean; duration?: number } = {}): Promise<void> {
+  const { w, h } = measureCat();
+  const area = areaFor(w, h);
+  const end = {
+    x: clamp(target.x, area.minX, Math.max(area.minX, area.maxX)),
+    y: clamp(target.y, area.minY, Math.max(area.minY, area.maxY)),
+  };
+  const start = { x: cat.x, y: cat.y };
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cat.x = end.x;
+    cat.y = end.y;
+    cat.el.classList.remove("is-walking", "is-jumping");
+    setCatTransform();
+    cat.busy = false;
+    return Promise.resolve();
+  }
+
+  const jump = opts.jump ?? (dist > 180 && Math.random() < 0.45);
+  const duration = opts.duration ?? (jump ? 620 : Math.min(1100, Math.max(300, dist * 1.1)));
 
   return new Promise<void>((resolve) => {
-    const segment = duration / points.length;
-    points.forEach((point, index) => {
-      window.setTimeout(() => {
-        setCatPos(point);
-        if (index === points.length - 1) {
-          window.setTimeout(resolve, 120);
-        }
-      }, index * segment);
-    });
+    cat.busy = true;
+    cat.el.classList.toggle("is-left", dx < -6);
+    cat.el.classList.remove("is-walking", "is-jumping");
+    cat.el.classList.add(jump ? "is-jumping" : "is-walking");
+    cancelAnimationFrame(cat.raf);
+
+    const started = performance.now();
+    const arc = Math.min(140, 45 + dist * 0.35);
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const x = start.x + (end.x - start.x) * eased;
+      const baseY = start.y + (end.y - start.y) * eased;
+      const y = jump ? baseY - Math.sin(Math.PI * t) * arc : baseY;
+
+      cat.x = x;
+      cat.y = y;
+      setCatTransform();
+
+      if (t < 1) {
+        cat.raf = requestAnimationFrame(step);
+      } else {
+        cat.el.classList.remove("is-walking", "is-jumping");
+        cat.busy = false;
+        cat.raf = 0;
+        cat.resolve = null;
+        resolve();
+      }
+    };
+
+    cat.resolve = resolve;
+    cat.raf = requestAnimationFrame(step);
   });
 }
 
-function getCatPos(): Point {
-  const transform = cat.style.transform;
-  const match = /translate3d\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px/.exec(transform);
-  return match
-    ? { x: Number(match[1]), y: Number(match[2]) }
-    : { x: 0, y: 0 };
+function cancelCatMotion(): void {
+  cancelAnimationFrame(cat.raf);
+  cat.el.classList.remove("is-walking", "is-jumping");
+
+  const { w, h } = measureCat();
+  const area = areaFor(w, h);
+  cat.x = clamp(cat.x, area.minX, Math.max(area.minX, area.maxX));
+  cat.y = clamp(cat.y, area.minY, Math.max(area.minY, area.maxY));
+  setCatTransform();
+
+  cat.busy = false;
+  cat.raf = 0;
+  const resolve = cat.resolve;
+  cat.resolve = null;
+  resolve?.();
+}
+
+function keepCatInBounds(): void {
+  if (cat.busy) {
+    cancelCatMotion();
+    return;
+  }
+
+  const { w, h } = measureCat();
+  const area = areaFor(w, h);
+  cat.x = clamp(cat.x, area.minX, Math.max(area.minX, area.maxX));
+  cat.y = clamp(cat.y, area.minY, Math.max(area.minY, area.maxY));
+  setCatTransform();
+}
+
+function randomPoint(area: Area): Point {
+  return {
+    x: area.minX + Math.random() * Math.max(0, area.maxX - area.minX),
+    y: area.minY + Math.random() * Math.max(0, area.maxY - area.minY),
+  };
+}
+
+function randomTileCenter(exclude: Ticket | null = null): Point {
+  const pool = tiles.filter((t) => t !== exclude);
+  const source = pool.length > 0 ? pool : tiles;
+  if (source.length === 0) return randomPoint(areaFor(cat.w, cat.h));
+
+  const tile = source[Math.floor(Math.random() * source.length)];
+  return {
+    x: tile.x + tile.w / 2 - cat.w / 2,
+    y: tile.y + tile.h / 2 - cat.h / 2,
+  };
+}
+
+function spotBesideWinner(tile: Ticket): Point {
+  const { w, h } = measureCat();
+  const gap = 24;
+  const options: Point[] = [
+    { x: tile.x + tile.w + gap, y: tile.y + tile.h / 2 - h / 2 },
+    { x: tile.x - gap - w, y: tile.y + tile.h / 2 - h / 2 },
+    { x: tile.x + tile.w / 2 - w / 2, y: tile.y - gap - h },
+    { x: tile.x + tile.w / 2 - w / 2, y: tile.y + tile.h + gap },
+  ];
+  const area = areaFor(w, h);
+
+  for (const option of options) {
+    if (
+      option.x >= area.minX &&
+      option.x <= area.maxX &&
+      option.y >= area.minY &&
+      option.y <= area.maxY
+    ) {
+      return option;
+    }
+  }
+
+  return {
+    x: tile.x + tile.w / 2 - w / 2,
+    y: tile.y + tile.h / 2 - h / 2,
+  };
+}
+
+function placeCatIdle(): void {
+  const { w, h } = measureCat();
+  const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
+  const spot = findSpot(w, h, placed, areaFor(w, h), GAP, Math.random);
+  const point = spot.ok ? spot : randomPoint(areaFor(w, h));
+
+  cat.x = point.x;
+  cat.y = point.y;
+  cat.el.classList.remove("is-left");
+  setCatTransform();
+}
+
+function wander(): Promise<void> {
+  const { w, h } = measureCat();
+  return moveTo(randomPoint(areaFor(w, h)), { jump: Math.random() < 0.45 });
+}
+
+function scheduleIdle(delay: number): void {
+  window.clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(() => {
+    if (!busy && !cat.busy) void wander();
+    scheduleIdle(8000 + Math.random() * 9000);
+  }, delay);
 }
 
 function confetti(): void {
@@ -223,88 +415,55 @@ function confetti(): void {
 }
 
 async function draw(): Promise<void> {
-  if (busy || names.length === 0) return;
+  if (busy || tiles.length === 0) return;
 
+  const id = ++drawId;
   busy = true;
-  drawBtn.disabled = true;
-  drawBtn.textContent = "Drawing…";
-  board.classList.add("is-drawing");
+  updateCount();
   clearWinner();
-  prepareCat();
+  banner.hidden = true;
 
-  const winnerIndex = pickIndex(names.length);
-  const winnerTile = tiles[winnerIndex];
+  const winner = tiles[pickIndex(tiles.length)];
+  const moves = tiles.length === 1 ? 1 : 2 + Math.floor(Math.random() * 2);
 
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    setCatPos(tileCenter(winnerTile));
-  } else {
-    await walkCatTo(winnerTile, DRAW_TIME);
+  for (let i = 0; i < moves; i += 1) {
+    if (id !== drawId) return;
+
+    const last = i === moves - 1;
+    const target = last
+      ? spotBesideWinner(winner)
+      : Math.random() < 0.75
+        ? randomTileCenter(winner)
+        : randomPoint(areaFor(cat.w, cat.h));
+
+    await moveTo(target, { jump: Math.random() < (last ? 0.55 : 0.4) });
   }
 
-  tiles.forEach((tile) => tile.classList.remove("is-winner"));
-  winnerTile?.classList.add("is-winner");
+  if (id !== drawId) return;
+  await sleep(120);
+  if (id !== drawId) return;
 
-  board.classList.remove("is-drawing");
-  winnerNameEl.textContent = names[winnerIndex];
+  winner.el.classList.add("is-winner");
+  winnerNameEl.textContent = winner.name;
   banner.hidden = false;
   banner.classList.remove("is-pop");
   void banner.offsetWidth;
   banner.classList.add("is-pop");
   confetti();
 
-  drawBtn.textContent = "Draw again";
   busy = false;
   updateCount();
+  scheduleIdle(3000);
 }
+
+drawBtn.addEventListener("click", () => void draw());
 
 addForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const name = nameInput.value.replace(/\s+/g, " ").trim().slice(0, 40);
-
-  if (!name) {
-    nameInput.focus();
-    return;
-  }
-
-  const duplicate = names.some(
-    (existing) => existing.toLocaleLowerCase() === name.toLocaleLowerCase(),
-  );
-
-  if (duplicate) {
-    nameInput.classList.remove("is-shake");
-    void nameInput.offsetWidth;
-    nameInput.classList.add("is-shake");
-    nameInput.focus();
-    return;
-  }
-
-  if (names.length >= MAX_NAMES) {
-    nameInput.classList.remove("is-shake");
-    void nameInput.offsetWidth;
-    nameInput.classList.add("is-shake");
-    nameInput.focus();
-    return;
-  }
-
-  names.push(name);
-  saveNames();
-  nameInput.value = "";
-  renderTiles();
-  nameInput.focus();
+  addName(nameInput.value);
 });
 
-resetBtn.addEventListener("click", () => {
-  names = SAMPLE_NAMES.slice();
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-  clearWinner();
-  renderTiles();
-});
-
-drawBtn.addEventListener("click", () => void draw());
+resetBtn.addEventListener("click", reset);
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== " " && event.key !== "Enter") return;
@@ -314,13 +473,15 @@ document.addEventListener("keydown", (event) => {
   void draw();
 });
 
-const resizeObserver = new ResizeObserver(() => {
-  if (layoutFrame) return;
-  layoutFrame = window.requestAnimationFrame(() => {
-    layoutFrame = 0;
-    applyLayout();
-  });
+window.addEventListener("resize", () => {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => {
+    scatterAll();
+  }, 200);
 });
-resizeObserver.observe(board);
 
-renderTiles();
+measureCat();
+buildTiles();
+placeCatIdle();
+updateCount();
+scheduleIdle(5000);

@@ -2,45 +2,50 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 
 const result = await build({
-  entryPoints: ["src/raffle.ts"],
+  entryPoints: ["src/logic.ts"],
   bundle: true,
   format: "esm",
   write: false,
 });
 
-const raffleUrl = `data:text/javascript;base64,${Buffer.from(
-  result.outputFiles[0].text,
-).toString("base64")}`;
-const { layoutGrid, normalizeNames, pickIndex } = await import(raffleUrl);
+const { findSpot, normalizeNames, overlaps, pickIndex } = await import(
+  `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
+);
 
-// A 4x3 grid of squares should beat tall/narrow alternatives on a landscape screen.
-const landscape = layoutGrid(12, 1200, 800, 12);
-assert.equal(landscape.cols, 4, "12 names -> 4 columns");
-assert.equal(landscape.rows, 3, "12 names -> 3 rows");
-assert.ok(landscape.size > 200, "tiles stay large");
-assert.ok(4 * landscape.size + 3 * 12 <= 1200, "fits width");
-assert.ok(3 * landscape.size + 2 * 12 <= 800, "fits height");
+// Overlap maths: touching edges do not overlap, gap has to be exceeded.
+assert.equal(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: 0, w: 10, h: 10 }), false);
+assert.equal(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 }), false);
+assert.equal(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 0, w: 10, h: 10 }), true);
+assert.equal(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: 0, w: 10, h: 10 }, 5), false);
+assert.equal(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 12, y: 0, w: 10, h: 10 }, 10), true);
 
-// Portrait phone: 3 columns of squares beats 4 narrow columns.
-const phone = layoutGrid(12, 390, 700, 8);
-assert.equal(phone.cols, 3, "12 names -> 3 columns on a phone");
-assert.ok(3 * phone.size + 2 * 8 <= 390, "fits phone width");
-assert.ok(4 * phone.size + 3 * 8 <= 700, "fits phone height");
+// findSpot never returns a rectangle that overlaps a placed tile.
+// area.maxX/maxY are the largest allowed top-left coordinates.
+const area = { minX: 0, minY: 0, maxX: 900, maxY: 750 }; // 1000x800 ground for a 100x50 tile
+const placed = [{ x: 0, y: 0, w: 100, h: 100 }];
+const spot = findSpot(100, 50, placed, area, 20, () => 0.5);
+assert.equal(spot.ok, true);
+assert.ok(spot.x >= 0 && spot.y >= 0 && spot.x <= 900 && spot.y <= 750);
+assert.equal(
+  overlaps(
+    { x: spot.x, y: spot.y, w: 100, h: 50 },
+    placed[0],
+    20,
+  ),
+  false,
+);
 
-// More names than a single row can hold.
-const many = layoutGrid(40, 1200, 800, 12);
-assert.ok(many.cols * many.rows >= 40);
-assert.ok(many.cols * many.size + (many.cols - 1) * 12 <= 1200);
-assert.ok(many.rows * many.size + (many.rows - 1) * 12 <= 800);
+// No room at all -> ok false.
+const tiny = { minX: 0, minY: 0, maxX: 20, maxY: 20 };
+const none = findSpot(100, 100, [{ x: 0, y: 0, w: 100, h: 100 }], tiny, 0, () => 0.5);
+assert.equal(none.ok, false);
 
-// Zero / degenerate input must not throw or produce a negative size.
-assert.deepEqual(layoutGrid(0, 800, 600, 12), { cols: 0, rows: 0, size: 0 });
-assert.deepEqual(layoutGrid(5, 0, 600, 12), { cols: 0, rows: 0, size: 0 });
-
-// Cap on tile size (for a single name).
-const single = layoutGrid(1, 1200, 800, 12, 420);
-assert.equal(single.size, 420);
-assert.equal(single.cols, 1);
+// Custom min/max bounds are respected (top-left limits).
+const bounded = { minX: 50, minY: 60, maxX: 160, maxY: 260 };
+const boundedSpot = findSpot(80, 40, [], bounded, 0, () => 0.999);
+assert.equal(boundedSpot.ok, true);
+assert.ok(boundedSpot.x >= 50 && boundedSpot.x <= 160);
+assert.ok(boundedSpot.y >= 60 && boundedSpot.y <= 260);
 
 // Pick index stays in range and honours an injected random source.
 assert.equal(pickIndex(5, () => 0), 0);
@@ -57,4 +62,4 @@ assert.deepEqual(
   ["Ann", "Bob Smith"],
 );
 
-console.log("raffle logic: all tests passed");
+console.log("logic: all tests passed");

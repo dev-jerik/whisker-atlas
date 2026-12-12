@@ -1,7 +1,8 @@
 # Raffle Picker
 
-A full-screen raffle board: every name sits in its own ticket square, and a cat
-walks between the tickets for about a second before landing on the winner.
+Names are scattered across a whole-screen ground, each inside a raffle-ticket
+rectangle sized to fit just that name. A cat walks smoothly and jumps around the
+ground, then ends up beside the winner when you draw.
 
 No backend, no database. TypeScript + CSS, built to a single `app.js`.
 
@@ -14,7 +15,7 @@ npm run dev
 
 Open the URL esbuild prints (usually http://localhost:8080).
 
-For a production build:
+Production build:
 
 ```bash
 npm run build
@@ -22,17 +23,16 @@ npm run build
 
 This type-checks and writes the minified `app.js` that `index.html` loads.
 
-## Use it
+## Use
 
-- **Draw winner** (or press Space) sends the cat on a random walk for ~1 second.
-  The cat ends on the winning ticket and the winner is announced.
-- **Add a name** types a name and adds it to the board. Names are saved in that
-  browser's `localStorage` (still no server or database).
-- **Reset** restores the sample names and clears the saved list.
-- Duplicate names are rejected, and the list caps at 200 names.
-
-The board re-lays out its square tickets for the window size, so it works on
-desktop and phone.
+- **Draw winner** (or press `Space`): the cat walks/jumps around the tickets and
+  finishes beside the winning ticket, with a banner and confetti.
+- **Add a name**: adds it to the board and saves it in that browser's
+  `localStorage` (still no server or database). Duplicates are rejected and the
+  list caps at 200 names.
+- **Reset**: restores the 12 sample names and clears the saved list.
+- Tickets scatter randomly on load, when a new name needs a spot, and after a
+  resize. They keep a gap and stay clear of the control dock.
 
 ## Change the sample names
 
@@ -45,9 +45,11 @@ git commit -m "Update raffle names"
 git push
 ```
 
-If you add names in the browser instead, they stay local to that browser. To
-make the list authoritative for everyone, change `SAMPLE_NAMES` and redeploy.
+GitHub Pages rebuilds and serves the new site.
 
-Note: the names in the repository are visible to anyone who can see the GitHub
-repository. Keep personal names out of `SAMPLE_NAMES` if the repo is public, or
-use the in-app list (browser-local) for private raffles.
+If you add names in the browser, they stay local to that browser. To make a
+fixed list everyone sees, change `SAMPLE_NAMES` and redeploy.
+
+Note: free GitHub Pages needs a public repository, so anything baked into the
+build is public. Keep personal names out of `SAMPLE_NAMES` and use the in-app,
+browser-local list for private raffles.
