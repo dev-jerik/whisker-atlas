@@ -374,8 +374,6 @@ export default function App() {
       const tile = tiles.find((t) => t.name === name);
       if (!tile) continue;
 
-      setHighlighted(name);
-
       const catW = cat?.offsetWidth || 84;
       const catH = cat?.offsetHeight || 70;
       catSize.current = { w: catW, h: catH };
@@ -391,6 +389,7 @@ export default function App() {
       );
 
       if (id !== drawIdRef.current) return;
+      setHighlighted(name);
       await sleep(220); // linger so the stop reads
     }
 
