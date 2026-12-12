@@ -1,9 +1,9 @@
 # Raffle Picker
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
-rectangle sized to fit just that name. A cat walks and jumps around the ground
-with animated legs, tail, ears and eyes, visits every name, lands on the
-winning ticket and bites it when you draw.
+rectangle sized to fit just that name. A side-view cat walks around the ground
+with animated legs, tail, ears and eyes, sized to each ticket, visits every
+name, lands on the winning ticket and bites it when you draw.
 
 React + TypeScript + Vite with plain CSS. No backend, no database.
 
@@ -27,9 +27,11 @@ from `main` via `.github/workflows/deploy.yml`.
 
 ## Use
 
-- **Draw winner** (or press `Space`): the cat takes several walking/jumping hops,
+- **Draw winner** (or press `Space`): the cat walks from name to name,
   visiting every name (about 12 seconds for 12 names), then lands on the winning
   ticket and bites it. A winner card and confetti show the winner.
+- The cat is sized to each ticket (about 82% of its width) and stands to its
+  left, so the name stays readable.
 - **Add a name**: adds it to the board and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
   list caps at 200 names.
@@ -41,7 +43,7 @@ from `main` via `.github/workflows/deploy.yml`.
 ## How it's organized
 
 - `src/App.tsx` — board state, scattering, draw sequence, cat movement queue
-- `src/components/CatArt.tsx` — front-facing SVG cat with animated legs, tail,
+- `src/components/CatArt.tsx` — side-view SVG cat with animated legs, tail,
   ears and eyes
 - `src/components/Ticket.tsx` — ticket box and per-name font sizing
 - `src/components/WinnerCard.tsx` — the big winner reveal card

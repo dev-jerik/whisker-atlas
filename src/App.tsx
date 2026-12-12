@@ -60,7 +60,7 @@ export default function App() {
   const dockRef = useRef<HTMLDivElement>(null);
   const catRef = useRef<HTMLDivElement>(null);
   const catPos = useRef<Point>({ x: 0, y: 0 });
-  const catSize = useRef({ w: 160, h: 160 });
+  const catSize = useRef({ w: 110, h: 92 });
   const busyRef = useRef(false);
   const drawIdRef = useRef(0);
   const catRafRef = useRef(0);
@@ -207,8 +207,8 @@ export default function App() {
       const cat = catRef.current;
       if (!cat) return Promise.resolve();
 
-      const w = cat.offsetWidth || 160;
-      const h = cat.offsetHeight || 160;
+      const w = cat.offsetWidth || 110;
+      const h = cat.offsetHeight || 92;
       catSize.current = { w, h };
 
       const bounds = areaFor(w, h);
@@ -217,6 +217,8 @@ export default function App() {
         y: clamp(target.y, bounds.minY, Math.max(bounds.minY, bounds.maxY)),
       };
       const start = { ...catPos.current };
+      // The cat stays left of each ticket, looking right at the name.
+      cat.classList.remove("is-flipped");
       const dist = Math.hypot(end.x - start.x, end.y - start.y);
 
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -225,7 +227,7 @@ export default function App() {
         return Promise.resolve();
       }
 
-      const jump = opts.jump ?? (dist > 180 && Math.random() < 0.45);
+      const jump = false;
       const duration = opts.duration ?? (jump ? 980 : Math.min(1400, Math.max(750, dist * 1.6)));
 
       return new Promise<void>((resolve) => {
@@ -373,12 +375,21 @@ export default function App() {
       if (!tile) continue;
 
       setHighlighted(name);
+
+      const catW = tile.w * 0.82;
+      const catH = catW * (200 / 240);
+      if (cat) {
+        cat.style.width = `${catW}px`;
+        cat.style.height = `${catH}px`;
+      }
+      catSize.current = { w: catW, h: catH };
+
       await runCatMove(
         {
-          x: tile.x + tile.w / 2 - catSize.current.w / 2,
-          y: tile.y + tile.h / 2 - catSize.current.h / 2,
+          x: tile.x - catW - 10,
+          y: tile.y + tile.h - catH,
         },
-        { jump: Math.random() < 0.55, duration: 750 },
+        { duration: 750 },
       );
 
       if (id !== drawIdRef.current) return;
@@ -388,12 +399,13 @@ export default function App() {
     if (id !== drawIdRef.current) return;
 
     // Bite the winner, then move the cat to a front spot for the reveal.
+    cat?.classList.remove("is-flipped");
     setBitingName(winnerName);
     await sleep(650);
     if (id !== drawIdRef.current) return;
 
     const spot = presentationSpot(catSize.current.w, catSize.current.h);
-    if (spot) await runCatMove(spot, { jump: true, duration: 700 });
+    if (spot) await runCatMove(spot, { duration: 700 });
     if (id !== drawIdRef.current) return;
 
     setBitingName(null);
@@ -443,6 +455,13 @@ export default function App() {
     busyRef.current = false;
     setBusy(false);
     cancelCat();
+    const cat = catRef.current;
+    if (cat) {
+      cat.style.width = "110px";
+      cat.style.height = "92px";
+      cat.classList.remove("is-flipped");
+    }
+    catSize.current = { w: 110, h: 92 };
     setWinner(null);
     setShowCard(false);
     setHighlighted(null);
