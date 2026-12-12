@@ -376,7 +376,7 @@ export default function App() {
 
       setHighlighted(name);
 
-      const catW = tile.w * 0.82;
+      const catW = tile.w * 1.6;
       const catH = catW * (200 / 240);
       if (cat) {
         cat.style.width = `${catW}px`;
@@ -386,8 +386,8 @@ export default function App() {
 
       await runCatMove(
         {
-          x: tile.x - catW - 10,
-          y: tile.y + tile.h - catH,
+          x: tile.x + tile.w / 2 - catW / 2,
+          y: tile.y + tile.h / 2 - catH / 2,
         },
         { duration: 750 },
       );
