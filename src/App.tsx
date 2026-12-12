@@ -4,17 +4,29 @@ import { Dock } from "./components/Dock";
 import { Ticket, type TileLayout } from "./components/Ticket";
 import { WinnerCard } from "./components/WinnerCard";
 import {
+  CAT_HEIGHT,
   CAT_MOVE_MS,
+  CAT_WIDTH,
+  LAYOUT_GAP,
   clamp,
   DEFAULT_DRAW_MS,
   DRAW_LENGTH_OPTIONS,
+  buildCatGrid,
+  catGridCell,
+  findBestVisitSpot,
+  findCatPath,
+  firstFreeCell,
+  gridIndexAt,
   findSpot,
+  layoutIsNavigable,
+  nearestFreeCell,
   normalizeNames,
   packTiles,
   pickIndex,
   planDraw,
   overlaps,
   type Area,
+  type CatGrid,
   type Rect,
 } from "./logic";
 import { SAMPLE_NAMES } from "./names";
@@ -54,6 +66,14 @@ function loadDrawLength(): number {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
+function pathLength(path: readonly Point[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i += 1) {
+    total += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  return total;
+}
+
 function confetti(): void {
   const colors = ["#ffb020", "#ffe9a8", "#ff7b93", "#7cc6ff", "#b6ffcf"];
   for (let i = 0; i < 44; i += 1) {
@@ -85,12 +105,13 @@ export default function App() {
   const dockRef = useRef<HTMLDivElement>(null);
   const catRef = useRef<HTMLDivElement>(null);
   const catPos = useRef<Point>({ x: 0, y: 0 });
+  const catPositionedRef = useRef(false);
   const catSize = useRef({ w: 110, h: 92 });
   const busyRef = useRef(false);
   const drawIdRef = useRef(0);
   const catRafRef = useRef(0);
   const catTimerRef = useRef(0);
-  const catResolveRef = useRef<(() => void) | null>(null);
+  const catResolveRef = useRef<((value: boolean) => void) | null>(null);
   const catQueueRef = useRef<Promise<void>>(Promise.resolve());
   const idleHoldRef = useRef(0);
 
@@ -114,36 +135,45 @@ export default function App() {
       .filter((entry): entry is { name: string; w: number; h: number } => entry !== null);
     if (entries.length === 0) return [];
 
+    const tileBounds: Area = {
+      minX: MARGIN,
+      minY: MARGIN,
+      maxX: area.w - MARGIN,
+      maxY: area.h - area.dockH - MARGIN,
+    };
+    const catArea: Area = {
+      minX: MARGIN,
+      minY: MARGIN,
+      maxX: area.w - MARGIN - CAT_WIDTH,
+      maxY: area.h - area.dockH - MARGIN - CAT_HEIGHT,
+    };
+
     const placed: Rect[] = [];
-    const out: TileLayout[] = [];
+    const random: TileLayout[] = [];
 
     for (const entry of entries) {
-      const bounds: Area = {
+      const spotBounds: Area = {
         minX: MARGIN,
         minY: MARGIN,
         maxX: area.w - MARGIN - entry.w,
         maxY: area.h - area.dockH - MARGIN - entry.h,
       };
-      const spot = findSpot(entry.w, entry.h, placed, bounds, GAP, Math.random);
+      const spot = findSpot(entry.w, entry.h, placed, spotBounds, LAYOUT_GAP, Math.random);
       if (!spot.ok) {
-        // Free spots ran out: repack everything on shelves so no names overlap.
-        return packTiles(
-          entries,
-          {
-            minX: MARGIN,
-            minY: MARGIN,
-            maxX: area.w - MARGIN,
-            maxY: area.h - area.dockH - MARGIN,
-          },
-          GAP,
-        );
+        // Free spots ran out: repack on shelves with a gap the cat can use.
+        return packTiles(entries, tileBounds, LAYOUT_GAP);
       }
 
       placed.push({ x: spot.x, y: spot.y, w: entry.w, h: entry.h });
-      out.push({ name: entry.name, x: spot.x, y: spot.y, w: entry.w, h: entry.h });
+      random.push({ name: entry.name, x: spot.x, y: spot.y, w: entry.w, h: entry.h });
     }
 
-    return out;
+    // Keep the scattered layout only for boards that can actually use it.
+    // Larger boards pack into shelves with a gap the cat can use; checking
+    // every name on a 162-tile board would be wasted work.
+    if (entries.length > 60) return packTiles(entries, tileBounds, LAYOUT_GAP);
+    if (layoutIsNavigable(random, catArea, CAT_WIDTH, CAT_HEIGHT)) return random;
+    return packTiles(entries, tileBounds, LAYOUT_GAP);
   }, []);
 
   useLayoutEffect(() => {
@@ -212,51 +242,22 @@ export default function App() {
     [tiles, areaFor],
   );
 
-  // A clear spot near the bottom, so the cat can present the winner below the card.
-  const presentationSpot = useCallback(
-    (w: number, h: number): Point | null => {
-      const ground = groundRef.current;
-      const dock = dockRef.current;
-      if (!ground || !dock) return null;
-
-      const dockH = dock.getBoundingClientRect().height || 80;
-      const placed: Rect[] = tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h }));
-      const maxX = ground.clientWidth - MARGIN - w;
-      const maxY = ground.clientHeight - dockH - MARGIN - h;
-      const candidates: Point[] = [
-        { x: (ground.clientWidth - w) / 2, y: maxY },
-        { x: (ground.clientWidth - w) / 2, y: MARGIN },
-        { x: MARGIN, y: (ground.clientHeight - dockH - h) / 2 },
-        { x: maxX, y: (ground.clientHeight - dockH - h) / 2 },
-      ];
-
-      for (const point of candidates) {
-        if (point.x < MARGIN || point.y < MARGIN || point.x > maxX || point.y > maxY) continue;
-        const rect: Rect = { x: point.x, y: point.y, w, h };
-        if (!placed.some((p) => overlaps(rect, p, GAP))) return point;
-      }
-
-      return freeSpot(w, h);
-    },
-    [tiles, freeSpot],
-  );
-
   const cancelCat = useCallback(() => {
     cancelAnimationFrame(catRafRef.current);
     window.clearTimeout(catTimerRef.current);
     catRef.current?.classList.remove("is-walking", "is-jumping");
     const resolve = catResolveRef.current;
     catResolveRef.current = null;
-    resolve?.();
+    resolve?.(false);
   }, []);
 
   const moveCat = useCallback(
-    (target: Point, opts: { jump?: boolean; duration?: number } = {}): Promise<void> => {
+    (target: Point, opts: { grid?: CatGrid; duration?: number } = {}): Promise<boolean> => {
       const cat = catRef.current;
-      if (!cat) return Promise.resolve();
+      if (!cat) return Promise.resolve(false);
 
-      const w = cat.offsetWidth || 110;
-      const h = cat.offsetHeight || 92;
+      const w = cat.offsetWidth || CAT_WIDTH;
+      const h = cat.offsetHeight || CAT_HEIGHT;
       catSize.current = { w, h };
 
       const bounds = areaFor(w, h);
@@ -264,28 +265,69 @@ export default function App() {
         x: clamp(target.x, bounds.minX, Math.max(bounds.minX, bounds.maxX)),
         y: clamp(target.y, bounds.minY, Math.max(bounds.minY, bounds.maxY)),
       };
-      const start = { ...catPos.current };
-      // The cat stays left of each ticket, looking right at the name.
       cat.classList.remove("is-flipped");
-      const dist = Math.hypot(end.x - start.x, end.y - start.y);
 
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        catPos.current = end;
-        cat.style.transform = `translate3d(${end.x}px, ${end.y}px, 0)`;
-        return Promise.resolve();
+      const grid =
+        opts.grid ??
+        buildCatGrid(
+          tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+          bounds,
+          w,
+          h,
+          0,
+          catGridCell(w),
+        );
+
+      let start = { ...catPos.current };
+      const startIndex = gridIndexAt(grid, start.x, start.y);
+      if (startIndex < 0 || grid.blocked[startIndex] === 1) {
+        // The cat was never placed (or the board changed under it): start the
+        // route from the nearest free cell instead of failing the move.
+        const fallback = nearestFreeCell(grid, start.x, start.y) ?? firstFreeCell(grid);
+        if (!fallback) return Promise.resolve(false);
+        start = fallback;
+        catPos.current = start;
+        cat.style.transform = `translate3d(${start.x}px, ${start.y}px, 0)`;
       }
 
-      const jump = false;
-      const duration = opts.duration ?? (jump ? 980 : Math.min(1400, Math.max(750, dist * 1.6)));
+      let path = findCatPath(grid, start, end);
+      if (!path) {
+        // Never cut a corner: if the chosen spot is sealed off, walk to the
+        // closest free cell instead and let the caller highlight from there.
+        const nearest = nearestFreeCell(grid, end.x, end.y);
+        if (nearest) path = findCatPath(grid, start, nearest);
+      }
+      if (!path) return Promise.resolve(false);
 
-      return new Promise<void>((resolve) => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        catPos.current = path[path.length - 1];
+        cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
+        return Promise.resolve(true);
+      }
+
+      const distance = pathLength(path);
+      if (distance === 0) {
+        catPos.current = path[path.length - 1];
+        cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
+        return Promise.resolve(true);
+      }
+
+      const duration = opts.duration ?? Math.min(1600, Math.max(750, distance * 1.2));
+
+      return new Promise<boolean>((resolve) => {
         cancelAnimationFrame(catRafRef.current);
         window.clearTimeout(catTimerRef.current);
         cat.classList.remove("is-walking", "is-jumping");
-        cat.classList.add(jump ? "is-jumping" : "is-walking");
+        cat.classList.add("is-walking");
 
         const started = performance.now();
-        const arc = Math.min(170, 70 + dist * 0.5);
+        const cumulative = [0];
+        for (let i = 1; i < path.length; i += 1) {
+          cumulative.push(
+            cumulative[i - 1] +
+              Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y),
+          );
+        }
         let settled = false;
 
         const finish = () => {
@@ -293,21 +335,24 @@ export default function App() {
           settled = true;
           window.clearTimeout(catTimerRef.current);
           cat.classList.remove("is-walking", "is-jumping");
-          catPos.current = end;
-          cat.style.transform = `translate3d(${end.x}px, ${end.y}px, 0)`;
+          catPos.current = path[path.length - 1];
+          cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
           catResolveRef.current = null;
-          resolve();
+          resolve(true);
         };
 
         const step = (now: number) => {
           const t = Math.min(1, (now - started) / duration);
           const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-          const x = start.x + (end.x - start.x) * eased;
-          const baseY = start.y + (end.y - start.y) * eased;
-          const y = jump ? baseY - Math.sin(Math.PI * t) * arc : baseY;
-
-          catPos.current = { x, y };
-          cat.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          const travelled = eased * distance;
+          // Snap to the free cell the cat is standing on, so the rendered box
+          // is always one the matrix verified free (no interpolated overlaps).
+          let index = 0;
+          while (index < cumulative.length - 2 && cumulative[index + 1] <= travelled) {
+            index += 1;
+          }
+          catPos.current = path[index];
+          cat.style.transform = `translate3d(${catPos.current.x}px, ${catPos.current.y}px, 0)`;
 
           if (t < 1) {
             catRafRef.current = requestAnimationFrame(step);
@@ -324,12 +369,12 @@ export default function App() {
         catTimerRef.current = window.setTimeout(finish, duration + 150);
       });
     },
-    [areaFor],
+    [tiles, areaFor],
   );
 
   // Serialize cat moves so an idle wander can never interrupt or cancel a draw.
   const runCatMove = useCallback(
-    (target: Point, opts?: { jump?: boolean; duration?: number }) => {
+    (target: Point, opts?: { grid?: CatGrid; duration?: number }) => {
       const run = catQueueRef.current.then(() => moveCat(target, opts));
       catQueueRef.current = run.then(
         () => undefined,
@@ -340,22 +385,54 @@ export default function App() {
     [moveCat],
   );
 
-  // Keep the cat out of the way of a fresh layout, but never snap it during a draw.
+  // Keep the cat in a free cell when the board changes, and pick the largest
+  // cat size that can still reach every name through the gaps.
   useLayoutEffect(() => {
     if (tiles.length === 0 || size.w <= 0) return;
     const cat = catRef.current;
     if (!cat) return;
 
-    const w = cat.offsetWidth || 160;
-    const h = cat.offsetHeight || 160;
+    const scale = tiles[0]?.scale ?? 1;
+    const w = CAT_WIDTH * scale;
+    const h = CAT_HEIGHT * scale;
+    cat.style.width = `${w}px`;
+    cat.style.height = `${h}px`;
     catSize.current = { w, h };
 
-    const point = freeSpot(w, h);
-    if (!point) return;
+    const grid = buildCatGrid(
+      tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+      areaFor(w, h),
+      w,
+      h,
+      0,
+      catGridCell(w),
+    );
 
-    catPos.current = point;
-    cat.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
-  }, [tiles, size, freeSpot]);
+    const target = catPositionedRef.current
+      ? nearestFreeCell(grid, catPos.current.x, catPos.current.y) ?? firstFreeCell(grid)
+      : firstFreeCell(grid);
+    if (!target) return;
+
+    if (!catPositionedRef.current) {
+      catPos.current = target;
+      cat.style.transform = `translate3d(${target.x}px, ${target.y}px, 0)`;
+      catPositionedRef.current = true;
+      return;
+    }
+
+    const onScreen =
+      catPos.current.x >= 0 &&
+      catPos.current.y >= 0 &&
+      catPos.current.x < size.w &&
+      catPos.current.y < size.h;
+
+    if (onScreen) {
+      void runCatMove(target, { duration: 900 });
+    } else {
+      catPos.current = target;
+      cat.style.transform = `translate3d(${target.x}px, ${target.y}px, 0)`;
+    }
+  }, [tiles, size, areaFor, runCatMove]);
 
   // Idle wandering: calm and occasional.
   useEffect(() => {
@@ -369,11 +446,11 @@ export default function App() {
       if (!busyRef.current) {
         const cat = catRef.current;
         if (cat) {
-          const w = cat.offsetWidth || 160;
-          const h = cat.offsetHeight || 160;
+          const w = cat.offsetWidth || CAT_WIDTH;
+          const h = cat.offsetHeight || CAT_HEIGHT;
           const spot = freeSpot(w, h);
           if (spot) {
-            void runCatMove(spot, { jump: Math.random() < 0.45 });
+            void runCatMove(spot);
           }
         }
       }
@@ -388,7 +465,20 @@ export default function App() {
     if (busyRef.current || names.length === 0) return;
 
     const cat = catRef.current;
-    if (cat) catSize.current = { w: cat.offsetWidth || 160, h: cat.offsetHeight || 160 };
+    const catW = cat?.offsetWidth || CAT_WIDTH;
+    const catH = cat?.offsetHeight || CAT_HEIGHT;
+    catSize.current = { w: catW, h: catH };
+
+    // Build the occupancy matrix once for this draw. Every ticket blocks the
+    // cells its body (plus the cat's box) covers, so no path can cross a name.
+    const grid = buildCatGrid(
+      tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+      areaFor(catW, catH),
+      catW,
+      catH,
+      0,
+      catGridCell(catW),
+    );
 
     const id = ++drawIdRef.current;
     busyRef.current = true;
@@ -417,19 +507,17 @@ export default function App() {
       const tile = tiles.find((t) => t.name === stop.name);
       if (!tile) continue;
 
-      const catW = cat?.offsetWidth || 84;
-      const catH = cat?.offsetHeight || 70;
-      catSize.current = { w: catW, h: catH };
+      // Walk to the nearest free cell beside the name, then pause there.
+      const spot = findBestVisitSpot(grid, {
+        x: tile.x,
+        y: tile.y,
+        w: tile.w,
+        h: tile.h,
+      });
+      if (!spot) continue;
 
-      // Stop above the name so the ticket stays readable.
-      const aboveY = Math.max(8, tile.y - catH - 8);
-      await runCatMove(
-        {
-          x: tile.x + tile.w / 2 - catW / 2,
-          y: aboveY,
-        },
-        { duration: CAT_MOVE_MS },
-      );
+      const moved = await runCatMove(spot, { grid, duration: CAT_MOVE_MS });
+      if (!moved) continue;
 
       if (id !== drawIdRef.current) return;
       // Pause on the name so the stop reads as a visit, not a fly-by.

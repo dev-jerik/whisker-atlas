@@ -10,13 +10,22 @@ const result = await build({
 
 const {
   BITE_MS,
+  CAT_HEIGHT,
   CAT_MOVE_MS,
+  CAT_WIDTH,
   DEFAULT_DRAW_MS,
+  buildCatGrid,
   DRAW_LENGTH_OPTIONS,
-  MAX_NAME_PAUSE_MS,
-  MIN_NAME_PAUSE_MS,
+  firstFreeCell,
+  findBestVisitSpot,
+  findCatPath,
+  gridIndexAt,
   findSpot,
   fontFor,
+  layoutIsNavigable,
+  LAYOUT_GAP,
+  MAX_NAME_PAUSE_MS,
+  MIN_NAME_PAUSE_MS,
   normalizeNames,
   overlaps,
   pickIndex,
@@ -181,6 +190,124 @@ for (let i = 0; i < 200; i += 1) {
   const laid = packTiles(items, bounds, 10);
   assert.equal(laid.length, items.length);
   assertPacked(laid, bounds);
+}
+
+function rectsOverlap(a, b, gap = 0) {
+  return (
+    a.x < b.x + b.w + gap &&
+    b.x < a.x + a.w + gap &&
+    a.y < b.y + b.h + gap &&
+    b.y < a.y + a.h + gap
+  );
+}
+
+function assertPathClear(grid, path, tiles) {
+  for (const point of path) {
+    const box = { x: point.x, y: point.y, w: grid.catW, h: grid.catH };
+    for (const tile of tiles) {
+      assert.equal(
+        rectsOverlap(box, tile, 0),
+        false,
+        `cat path at ${point.x},${point.y} overlaps a ticket`,
+      );
+    }
+  }
+}
+
+// The cat routes around a wall instead of walking through it. Every other
+// ticket is in the grid too, so a full board cannot be walked through.
+{
+  const area = { minX: 0, minY: 0, maxX: 400 - 40, maxY: 200 - 30 };
+  const wall = { x: 180, y: 40, w: 20, h: 120 };
+  const grid = buildCatGrid([wall], area, 40, 30);
+  const path = findCatPath(grid, { x: 10, y: 85 }, { x: 330, y: 85 });
+  assert.ok(path, "path should exist around the wall");
+  assert.ok(path.length > 2, "path should go around rather than straight through");
+  assertPathClear(grid, path, [wall]);
+  for (const point of path) {
+    const crossesWallX = point.x < 180 + 40 && point.x + 40 > 180;
+    if (crossesWallX) {
+      assert.ok(
+        point.y + 30 <= 40 || point.y >= 160,
+        `path crosses the wall at ${point.x},${point.y}`,
+      );
+    }
+  }
+}
+
+// A visit spot is free and sits beside its ticket, not on top of it.
+{
+  const tile = { x: 100, y: 100, w: 80, h: 45 };
+  const area = { minX: 0, minY: 0, maxX: 400 - 40, maxY: 200 - 30 };
+  const grid = buildCatGrid([tile], area, 40, 30);
+  const spot = findBestVisitSpot(grid, tile);
+  assert.ok(spot, "should find a visit spot");
+  const box = { x: spot.x, y: spot.y, w: 40, h: 30 };
+  assert.equal(rectsOverlap(box, tile, 0), false, "visit spot must not overlap the ticket");
+  assert.ok(
+    spot.y + 30 <= tile.y ||
+      spot.y >= tile.y + tile.h ||
+      spot.x + 40 <= tile.x ||
+      spot.x >= tile.x + tile.w,
+    "visit spot should be beside the ticket",
+  );
+}
+
+// An open board is navigable; a wall that splits the free space is not.
+{
+  const openArea = { minX: 0, minY: 0, maxX: 400 - 110, maxY: 300 - 92 };
+  const openTiles = [
+    { x: 20, y: 20, w: 80, h: 45 },
+    { x: 240, y: 20, w: 80, h: 45 },
+    { x: 20, y: 180, w: 80, h: 45 },
+    { x: 240, y: 180, w: 80, h: 45 },
+  ];
+  assert.equal(
+    layoutIsNavigable(openTiles, openArea, 110, 92),
+    true,
+    "open board should be navigable",
+  );
+
+  const sealedArea = { minX: 0, minY: 0, maxX: 300 - 40, maxY: 200 - 30 };
+  const sealedTiles = [
+    { x: 180, y: 0, w: 20, h: 200 },
+    { x: 20, y: 80, w: 60, h: 40 },
+    { x: 220, y: 80, w: 60, h: 40 },
+  ];
+  assert.equal(
+    layoutIsNavigable(sealedTiles, sealedArea, 40, 30),
+    false,
+    "sealed free space should not be navigable",
+  );
+}
+
+// A packed board scales down and still leaves the cat a route through the gaps.
+{
+  const bounds = { minX: 0, minY: 0, maxX: 420, maxY: 320 };
+  const items = Array.from({ length: 24 }, (_, i) => ({ name: `D${i}`, w: 90, h: 50 }));
+  const packed = packTiles(items, bounds, LAYOUT_GAP);
+  assert.equal(packed.length, 24);
+  assertPacked(packed, bounds);
+  const scale = packed[0].scale ?? 1;
+  assert.ok(scale < 1, "a dense board should be scaled");
+  const catW = CAT_WIDTH * scale;
+  const catH = CAT_HEIGHT * scale;
+  const catArea = { minX: 0, minY: 0, maxX: 420 - catW, maxY: 320 - catH };
+  assert.ok(
+    layoutIsNavigable(packed, catArea, catW, catH),
+    "packed board should leave a cat route",
+  );
+}
+
+// The first free cell is genuinely free and its grid index round-trips.
+{
+  const area = { minX: 0, minY: 0, maxX: 300 - 40, maxY: 200 - 30 };
+  const grid = buildCatGrid([{ x: 100, y: 80, w: 60, h: 40 }], area, 40, 30);
+  const free = firstFreeCell(grid);
+  assert.ok(free, "should have a free cell");
+  assert.equal(grid.blocked[gridIndexAt(grid, free.x, free.y)], 0);
+  const path = findCatPath(grid, free, free);
+  assert.ok(path && path.length === 1, "a cell should path to itself");
 }
 
 console.log("logic: all tests passed");
