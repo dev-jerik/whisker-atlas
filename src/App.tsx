@@ -108,11 +108,17 @@ export default function App() {
     if (!ground || !dock) return;
 
     const update = () => {
-      setSize({
+      const next = {
         w: ground.clientWidth,
         h: ground.clientHeight,
         dockH: dock.getBoundingClientRect().height || 80,
-      });
+      };
+      // Bail out when the numbers are unchanged: the dock width changes when the
+      // button label switches, and re-scattering on that would move the winner
+      // under the cat after a draw.
+      setSize((prev) =>
+        prev.w === next.w && prev.h === next.h && prev.dockH === next.dockH ? prev : next,
+      );
     };
 
     update();
