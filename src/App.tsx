@@ -334,13 +334,13 @@ export default function App() {
         return Promise.resolve(true);
       }
 
-      const path = findContinuousPath(start, target, area, obstacles, Math.random);
+      const path = findContinuousPath(start, target, area, obstacles);
       if (path) return runCatMovePath(path, { duration: opts.duration });
 
       // Fallback: a free point somewhere on the board, so a draw never stalls.
       const fallback = randomFreePoint(area, obstacles, Math.random);
       if (!fallback) return Promise.resolve(false);
-      const alt = findContinuousPath(start, fallback, area, obstacles, Math.random);
+      const alt = findContinuousPath(start, fallback, area, obstacles);
       if (!alt) return Promise.resolve(false);
       return runCatMovePath(alt, { duration: opts.duration });
     },

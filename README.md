@@ -35,10 +35,10 @@ from `main` via `.github/workflows/deploy.yml`.
 - **Draw length**: choose 15, 20, 30, or 45 seconds in the dock; 20 seconds
   is the default and the choice is saved in this browser. The cat always
   ends on the winner.
-- The cat moves through continuous free space (sampled paths, no grid cells)
-  and hovers directly above the name it is visiting, leaving the name visible.
-  It never overlaps a ticket, and it scales down with the layout when the board
-  is crowded.
+- The cat moves through continuous free space on the shortest clear route
+  (no grid cells) and hovers directly above the name it is visiting, leaving
+  the name visible. It never overlaps a ticket, and it scales down with the
+  layout when the board is crowded.
 - **Add a name**: adds it to the board and saves it in that browser's
   `localStorage` (still no server or database). Duplicates are rejected and the
   list caps at 200 names.

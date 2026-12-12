@@ -195,6 +195,18 @@ function assertRandomScatter(tiles, items, bounds) {
   assert.ok(distinctRows.size > 10, "a dense board should still scatter, not stack rows");
 }
 
+// A clear route is the direct two-point move, not a grid detour.
+{
+  const catW = 40;
+  const catH = 30;
+  const area = { minX: 0, minY: 0, maxX: 400 - catW, maxY: 300 - catH };
+  const start = { x: 20, y: 100 };
+  const target = { x: 300, y: 100 };
+  const path = findContinuousPath(start, target, area, []);
+  assert.ok(path, "clear route should exist");
+  assert.deepEqual(path, [start, target], "a clear route should be direct");
+}
+
 // Continuous paths avoid expanded tickets and connect start to target.
 function assertPathClear(path, obstacles, start, target) {
   assert.deepEqual(path[0], start, "path should start where the cat is");
@@ -222,6 +234,22 @@ function assertPathClear(path, obstacles, start, target) {
   assert.ok(path, "path should exist around the wall");
   assert.ok(path.length > 2, "path should go around rather than straight through");
   assertPathClear(path, obstacles, start, target);
+  const pathLength = path.reduce(
+    (total, point, index) =>
+      index === 0
+        ? total
+        : total + Math.hypot(point.x - path[index - 1].x, point.y - path[index - 1].y),
+    0,
+  );
+  const expected =
+    Math.hypot(139 - start.x, 201 - start.y) +
+    Math.hypot(201 - 139, 0) +
+    Math.hypot(330 - 201, 150 - 201);
+
+  assert.ok(
+    Math.abs(pathLength - expected) < 1,
+    "path should be the shortest route around the wall",
+  );
   for (const point of path) {
     assert.equal(isFree(point, obstacles), true, "every cat position must be free");
   }

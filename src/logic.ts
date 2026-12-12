@@ -7,7 +7,7 @@ export const PLAN_SLACK_MS = 250;
 export const DRAW_LENGTH_OPTIONS: readonly number[] = [15000, 20000, 30000, 45000];
 
 // The cat's collision box. Tickets are laid out with a gap wide enough for
-// the cat to pass through, and the cat moves only on a grid of free cells.
+// the cat to pass through; the cat moves through continuous free space.
 export const CAT_WIDTH = 110;
 export const CAT_HEIGHT = 92;
 export const LAYOUT_GAP = 140;
@@ -376,105 +376,160 @@ export function randomFreePoint(
   return null;
 }
 
-// Rapidly-exploring random tree in continuous free space, then shortcut the
-// polyline. Returns a clear path from start to target, or null when the target
-// is sealed off. No grid, no cell snapping: every point is a real cat position.
+function clipRectToArea(rect: Rect, area: Area): Rect | null {
+  const x = Math.max(rect.x, area.minX);
+  const y = Math.max(rect.y, area.minY);
+  const right = Math.min(rect.x + rect.w, area.maxX);
+  const bottom = Math.min(rect.y + rect.h, area.maxY);
+  if (right <= x || bottom <= y) return null;
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+// Shortest clear path between two cat positions via a visibility graph of the
+// expanded ticket corners. The direct line is used when it is clear; otherwise
+// the path bends only at obstacle corners (plus ground corners), so it is the
+// shortest route and never follows a grid or a long RRT detour.
 export function findContinuousPath(
   start: Point,
   target: Point,
   area: Area,
   obstacles: readonly Rect[],
-  random: () => number = Math.random,
-  maxIterations = obstacles.length > 80 ? 250 : 900,
-  step = obstacles.length > 80 ? 48 : 64,
 ): Point[] | null {
   if (start.x === target.x && start.y === target.y) return [start];
   if (!isFree(start, obstacles) || !isFree(target, obstacles)) return null;
   if (area.maxX <= area.minX || area.maxY <= area.minY) return null;
 
-  const nodes: Point[] = [start];
-  const parents: number[] = [-1];
+  const clipped = obstacles
+    .map((rect) => clipRectToArea(rect, area))
+    .filter((rect): rect is Rect => rect !== null);
+  if (!clipped.some((rect) => segmentIntersectsRect(start, target, rect))) {
+    return [start, target];
+  }
 
-  const nearest = (point: Point): number => {
-    let best = 0;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < nodes.length; i += 1) {
-      const dx = nodes[i].x - point.x;
-      const dy = nodes[i].y - point.y;
-      const dist = dx * dx + dy * dy;
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = i;
+  const EPS = 1;
+  const buildNodes = (rects: readonly Rect[]): Point[] => {
+    const nodes: Point[] = [];
+    const add = (point: Point): void => {
+      if (
+        point.x < area.minX ||
+        point.x > area.maxX ||
+        point.y < area.minY ||
+        point.y > area.maxY
+      ) {
+        return;
       }
+      if (!isFree(point, clipped)) return;
+      if (nodes.some((node) => Math.hypot(node.x - point.x, node.y - point.y) < 0.01)) {
+        return;
+      }
+      nodes.push({ x: point.x, y: point.y });
+    };
+    add(start);
+    add(target);
+    add({ x: area.minX, y: area.minY });
+    add({ x: area.maxX, y: area.minY });
+    add({ x: area.minX, y: area.maxY });
+    add({ x: area.maxX, y: area.maxY });
+    for (const rect of rects) {
+      add({ x: rect.x - EPS, y: rect.y - EPS });
+      add({ x: rect.x + rect.w + EPS, y: rect.y - EPS });
+      add({ x: rect.x - EPS, y: rect.y + rect.h + EPS });
+      add({ x: rect.x + rect.w + EPS, y: rect.y + rect.h + EPS });
     }
-    return best;
+    return nodes;
   };
 
-  const connect = (a: Point, b: Point): boolean => !segmentBlocked(a, b, obstacles);
-  let reached = false;
+  const shortest = (rects: readonly Rect[]): Point[] | null => {
+    const nodes = buildNodes(rects);
+    const startIndex = nodes.findIndex(
+      (node) => node.x === start.x && node.y === start.y,
+    );
+    const targetIndex = nodes.findIndex(
+      (node) => node.x === target.x && node.y === target.y,
+    );
+    if (startIndex < 0 || targetIndex < 0) return null;
 
-  for (let i = 0; i < maxIterations; i += 1) {
-    const goalBias = i % 20 === 19;
-    const sample = goalBias
-      ? target
-      : {
-          x: area.minX + random() * (area.maxX - area.minX),
-          y: area.minY + random() * (area.maxY - area.minY),
-        };
-    if (!isFree(sample, obstacles)) continue;
+    const dist = new Array<number>(nodes.length).fill(Infinity);
+    const previous = new Array<number>(nodes.length).fill(-1);
+    const done = new Array<boolean>(nodes.length).fill(false);
+    dist[startIndex] = 0;
 
-    const index = nearest(sample);
-    let end = sample;
-    if (!connect(nodes[index], sample)) {
-      const dx = sample.x - nodes[index].x;
-      const dy = sample.y - nodes[index].y;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 0.001) continue;
-      const stride = Math.min(step, dist);
-      end = {
-        x: nodes[index].x + (dx / dist) * stride,
-        y: nodes[index].y + (dy / dist) * stride,
-      };
-      if (!connect(nodes[index], end)) continue;
-    }
+    for (let iteration = 0; iteration < nodes.length; iteration += 1) {
+      let current = -1;
+      let best = Infinity;
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (!done[i] && dist[i] < best) {
+          best = dist[i];
+          current = i;
+        }
+      }
+      if (current === -1) break;
+      if (current === targetIndex) break;
+      done[current] = true;
 
-    nodes.push(end);
-    parents.push(index);
-    if (goalBias || (end.x === target.x && end.y === target.y)) {
-      if (connect(end, target)) {
-        parents.push(nodes.length - 1);
-        nodes.push(target);
-        reached = true;
-        break;
+      for (let j = 0; j < nodes.length; j += 1) {
+        if (done[j]) continue;
+        if (segmentBlocked(nodes[current], nodes[j], rects)) continue;
+        const next = dist[current] + Math.hypot(
+          nodes[j].x - nodes[current].x,
+          nodes[j].y - nodes[current].y,
+        );
+        if (next < dist[j]) {
+          dist[j] = next;
+          previous[j] = current;
+        }
       }
     }
-  }
 
-  if (!reached) return null;
+    if (!Number.isFinite(dist[targetIndex])) return null;
+    const path: Point[] = [];
+    for (let cursor = targetIndex; cursor !== -1; cursor = previous[cursor]) {
+      path.push(nodes[cursor]);
+    }
+    path.reverse();
 
-  const full: Point[] = [];
-  let cursor = nodes.length - 1;
-  while (cursor !== -1) {
-    full.push(nodes[cursor]);
-    cursor = parents[cursor];
-  }
-  full.reverse();
+    // Drop collinear points so the cat follows the shortest polyline, not a
+    // staircase of redundant corners.
+    const cleaned = [path[0]];
+    for (let i = 1; i < path.length - 1; i += 1) {
+      const last = cleaned[cleaned.length - 1];
+      const middle = path[i];
+      const next = path[i + 1];
+      const cross =
+        (middle.x - last.x) * (next.y - middle.y) -
+        (middle.y - last.y) * (next.x - middle.x);
+      if (Math.abs(cross) < 0.001) continue;
+      cleaned.push(middle);
+    }
+    cleaned.push(path[path.length - 1]);
+    return cleaned;
+  };
 
-  // Shortcut the polyline whenever the skip segment is clear.
-  const shortcut: Point[] = [full[0]];
-  for (let i = 1; i < full.length - 1; i += 1) {
-    const last = shortcut[shortcut.length - 1];
-    const next = full[i + 1];
-    if (next && !connect(last, next)) shortcut.push(full[i]);
+  // On crowded boards use the obstacles near the direct line first, then verify
+  // the result against the whole board; fall back to every corner if it is not
+  // actually clear.
+  const margin = 80;
+  const minX = Math.min(start.x, target.x) - margin;
+  const maxX = Math.max(start.x, target.x) + margin;
+  const minY = Math.min(start.y, target.y) - margin;
+  const maxY = Math.max(start.y, target.y) + margin;
+  const local = clipped.filter(
+    (rect) =>
+      rect.x < maxX &&
+      rect.x + rect.w > minX &&
+      rect.y < maxY &&
+      rect.y + rect.h > minY,
+  );
+  const path = shortest(local.length < clipped.length ? local : clipped);
+  if (
+    path &&
+    path.every(
+      (point, index) => index === 0 || !segmentBlocked(path[index - 1], point, clipped),
+    )
+  ) {
+    return path;
   }
-  shortcut.push(full[full.length - 1]);
-
-  const cleaned: Point[] = [shortcut[0]];
-  for (let i = 1; i < shortcut.length; i += 1) {
-    const last = cleaned[cleaned.length - 1];
-    if (last.x !== shortcut[i].x || last.y !== shortcut[i].y) cleaned.push(shortcut[i]);
-  }
-  return cleaned;
+  return shortest(clipped);
 }
 
 // A spot directly above the ticket (the cat floats over the name, leaving the
