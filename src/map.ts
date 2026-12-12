@@ -62,20 +62,26 @@ export function findCatTarget(
   catW: number,
   catH: number,
   world: WorldSize,
+  preference: "top" | "left" = "top",
 ): Point | null {
   const cx = tile.x + tile.w / 2;
   const cy = tile.y + tile.h / 2;
   const gap = TILE_GAP;
-  const candidates: Point[] = [
-    { x: cx, y: tile.y - catH / 2 - gap },
-    { x: tile.x - catW / 2 - gap, y: cy },
-    { x: tile.x + tile.w + catW / 2 + gap, y: cy },
-    { x: cx, y: tile.y + tile.h + catH / 2 + gap },
-    { x: tile.x - catW / 2 - gap, y: tile.y - catH / 2 - gap },
-    { x: tile.x + tile.w + catW / 2 + gap, y: tile.y - catH / 2 - gap },
-    { x: tile.x - catW / 2 - gap, y: tile.y + tile.h + catH / 2 + gap },
-    { x: tile.x + tile.w + catW / 2 + gap, y: tile.y + tile.h + catH / 2 + gap },
-  ];
+  const top = { x: cx, y: tile.y - catH / 2 - gap };
+  const left = { x: tile.x - catW / 2 - gap, y: cy };
+  const right = { x: tile.x + tile.w + catW / 2 + gap, y: cy };
+  const bottom = { x: cx, y: tile.y + tile.h + catH / 2 + gap };
+  const topLeft = { x: tile.x - catW / 2 - gap, y: tile.y - catH / 2 - gap };
+  const topRight = { x: tile.x + tile.w + catW / 2 + gap, y: tile.y - catH / 2 - gap };
+  const bottomLeft = { x: tile.x - catW / 2 - gap, y: tile.y + tile.h + catH / 2 + gap };
+  const bottomRight = { x: tile.x + tile.w + catW / 2 + gap, y: tile.y + tile.h + catH / 2 + gap };
+
+  // Visits prefer a spot above the ticket; the winner keeps the left-side
+  // position requested earlier when that spot is clear.
+  const candidates =
+    preference === "left"
+      ? [left, topLeft, bottomLeft, top, right, bottom, topRight, bottomRight]
+      : [top, topLeft, topRight, left, right, bottom, bottomLeft, bottomRight];
 
   for (const point of candidates) {
     if (isCatFree(point, catW, catH, obstacles, world, gap)) return point;

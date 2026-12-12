@@ -30,7 +30,8 @@ from `main` via `.github/workflows/deploy.yml`.
 
 - **Draw winner** (or press `Space`): choose a time from 15 to 60 seconds. The
   cat follows the map camera and visits as many names as it can before the
-  time runs out, then goes to the winner, bites it and shows the card.
+  time runs out, approaching each from above. It then goes to the winner from
+  the left, bites it and shows the card.
 - The map starts at the available area above the dock and expands only when
   the names cannot fit without overlap. The camera follows the cat smoothly,
   and paths are smoothed instead of grid stair-steps.

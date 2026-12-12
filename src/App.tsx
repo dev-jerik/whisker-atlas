@@ -30,7 +30,7 @@ const STORAGE_KEY="***";
 const MAX_NAMES = 500;
 const DRAW_CARD_LINGER = 650;
 const VISIT_LINGER = 450;
-const CAT_SPEED = 420;
+const CAT_SPEED = 300;
 
 function loadNames(): string[] {
   try {
@@ -280,7 +280,7 @@ export default function App() {
       return Promise.resolve();
     }
 
-    const duration = Math.min(8000, Math.max(500, distance / CAT_SPEED));
+    const duration = Math.min(9000, Math.max(700, distance / CAT_SPEED));
 
     return new Promise<void>((resolve) => {
       cancelAnimationFrame(catRafRef.current);
@@ -501,7 +501,7 @@ export default function App() {
       const tile = tiles.find((t) => t.name === name);
       if (!tile) continue;
 
-      const target = findCatTarget(tile, obstacles, catW, catH, world);
+      const target = findCatTarget(tile, obstacles, catW, catH, world, "top");
       if (!target) continue;
 
       await runCatMove(target);
@@ -517,7 +517,7 @@ export default function App() {
     if (id !== drawIdRef.current) return;
 
     if (lastVisited !== winnerName) {
-      const winnerTarget = findCatTarget(winnerTile, obstacles, catW, catH, world);
+      const winnerTarget = findCatTarget(winnerTile, obstacles, catW, catH, world, "left");
       if (winnerTarget) await runCatMove(winnerTarget);
       if (id !== drawIdRef.current) return;
     }
