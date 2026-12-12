@@ -1,7 +1,7 @@
 {
-  "name": "raffle-picker",
+  "name": "lucky-tiles",
   "version": "1.0.0",
-  "description": "Full-screen raffle picker with a roaming cat.",
+  "description": "Full-screen tile game with a roaming cat.",
   "private": true,
   "type": "module",
   "scripts": {
