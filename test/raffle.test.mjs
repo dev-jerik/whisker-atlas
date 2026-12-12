@@ -12,6 +12,7 @@ const {
   BITE_MS,
   CAT_MOVE_MS,
   DEFAULT_DRAW_MS,
+  DRAW_LENGTH_OPTIONS,
   MAX_NAME_PAUSE_MS,
   MIN_NAME_PAUSE_MS,
   findSpot,
@@ -109,6 +110,15 @@ for (let i = 0; i < 200; i += 1) {
   lengths.add(plan.tour.length);
 }
 assert.ok(lengths.size > 1, "tour length should vary between draws");
+
+assert.equal(DRAW_LENGTH_OPTIONS[0], 15000, "15s must be the shortest option");
+assert.ok(DRAW_LENGTH_OPTIONS.includes(DEFAULT_DRAW_MS));
+
+const shortPlan = planDraw(manyNames, winner, 15000);
+const longPlan = planDraw(manyNames, winner, 30000);
+assert.ok(shortPlan.tour.length < longPlan.tour.length, "a longer budget should visit more names");
+assert.ok(shortPlan.plannedMs <= 15000);
+assert.ok(longPlan.plannedMs <= 30000);
 
 // A single name still produces a valid one-stop plan.
 const soloPlan = planDraw(["Solo"], "Solo", DEFAULT_DRAW_MS);

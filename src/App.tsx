@@ -7,6 +7,7 @@ import {
   CAT_MOVE_MS,
   clamp,
   DEFAULT_DRAW_MS,
+  DRAW_LENGTH_OPTIONS,
   findSpot,
   normalizeNames,
   pickIndex,
@@ -38,6 +39,18 @@ function loadNames(): string[] {
   }
 }
 
+const DRAW_LENGTH_KEY = "whisker-atlas:draw-length-ms";
+
+function loadDrawLength(): number {
+  try {
+    const raw = localStorage.getItem(DRAW_LENGTH_KEY);
+    const value = Number(raw);
+    return DRAW_LENGTH_OPTIONS.includes(value) ? value : DEFAULT_DRAW_MS;
+  } catch {
+    return DEFAULT_DRAW_MS;
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 function confetti(): void {
@@ -58,6 +71,7 @@ function confetti(): void {
 
 export default function App() {
   const [names, setNames] = useState<string[]>(loadNames);
+  const [drawMs, setDrawMs] = useState<number>(loadDrawLength);
   const [tiles, setTiles] = useState<TileLayout[]>([]);
   const [winner, setWinner] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -150,6 +164,14 @@ export default function App() {
     }
     setTiles(scatter(names, size));
   }, [names, size, scatter]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAW_LENGTH_KEY, String(drawMs));
+    } catch {
+      // Private mode / quota: the draw still works for this session.
+    }
+  }, [drawMs]);
 
   const areaFor = useCallback((w: number, h: number): Area => {
     const ground = groundRef.current;
@@ -370,8 +392,8 @@ export default function App() {
       return;
     }
 
-    // Plan a random subset that fits the default draw time, with the winner last.
-    const plan = planDraw(names, winnerName, DEFAULT_DRAW_MS);
+    // Plan a random subset that fits the selected draw time, with the winner last.
+    const plan = planDraw(names, winnerName, drawMs);
 
     for (const stop of plan.tour) {
       if (id !== drawIdRef.current) return;
@@ -416,7 +438,7 @@ export default function App() {
     idleHoldRef.current = Number.POSITIVE_INFINITY;
     busyRef.current = false;
     setBusy(false);
-  }, [names, tiles, confetti]);
+  }, [names, tiles, confetti, drawMs]);
 
   const addName = useCallback(
     (raw: string): boolean => {
@@ -523,8 +545,10 @@ export default function App() {
       <Dock
         count={names.length}
         busy={busy}
+        drawMs={drawMs}
         onAdd={addName}
         onDraw={() => void draw()}
+        onDrawLengthChange={setDrawMs}
         onReset={reset}
         dockRef={dockRef}
       />

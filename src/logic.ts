@@ -4,6 +4,7 @@ export const MAX_NAME_PAUSE_MS = 2000;
 export const BITE_MS = 650;
 export const DEFAULT_DRAW_MS = 20000;
 export const PLAN_SLACK_MS = 250;
+export const DRAW_LENGTH_OPTIONS: readonly number[] = [15000, 20000, 30000, 45000];
 
 export interface Rect {
   x: number;

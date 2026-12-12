@@ -29,11 +29,11 @@ from `main` via `.github/workflows/deploy.yml`.
 ## Use
 
 - **Draw winner** (or press `Space`): the cat visits a random subset of
-  names over a default 20 seconds, including travel and pauses, then lands on
+  names over the chosen length, including travel and pauses, then lands on
   the winning ticket and bites it. A winner card and confetti show the winner.
-- **Draw length**: defaults to 20 seconds, including travel and pauses; the
-  cat always ends on the winner. Change `DEFAULT_DRAW_MS` in `src/logic.ts`
-  to adjust it.
+- **Draw length**: choose 15, 20, 30, or 45 seconds in the dock; 20 seconds
+  is the default and the choice is saved in this browser. The cat always
+  ends on the winner.
 - The cat sits behind each ticket (ticket in front, name readable), about 1.6x
   the ticket width, so its head and legs peek around the name.
 - **Add a name**: adds it to the board and saves it in that browser's
