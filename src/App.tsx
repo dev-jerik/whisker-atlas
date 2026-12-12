@@ -391,7 +391,8 @@ export default function App() {
       if (id !== drawIdRef.current) return;
       // Pause on the name so the stop reads as a visit, not a fly-by.
       setHighlighted(name);
-      await sleep(1200);
+      // Dwell randomly between 0.8 and 2 seconds so the cat looks like it's deciding.
+      await sleep(800 + Math.random() * 1200);
     }
 
     if (id !== drawIdRef.current) return;
