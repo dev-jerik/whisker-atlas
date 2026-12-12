@@ -1,4 +1,4 @@
-# Lucky Tiles
+# Whisker Atlas
 
 Names are scattered across a whole-screen ground, each inside a raffle-ticket
 rectangle sized to fit just that name. A cat with a side-body and front-facing
@@ -15,7 +15,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173/lucky-tiles/
+Open http://localhost:5173/whisker-atlas/
 
 Production build:
 

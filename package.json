@@ -1,7 +1,7 @@
 {
-  "name": "lucky-tiles",
+  "name": "whisker-atlas",
   "version": "1.0.0",
-  "description": "Full-screen tile game with a roaming cat.",
+  "description": "Full-screen map game with a roaming cat.",
   "private": true,
   "type": "module",
   "scripts": {
