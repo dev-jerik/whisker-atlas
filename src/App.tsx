@@ -63,6 +63,7 @@ export default function App() {
   const catTimerRef = useRef(0);
   const catResolveRef = useRef<(() => void) | null>(null);
   const catQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const idleHoldRef = useRef(0);
 
   const scatter = useCallback((list: string[], area: { w: number; h: number; dockH: number }): TileLayout[] => {
     const ground = groundRef.current;
@@ -277,6 +278,10 @@ export default function App() {
     let timer = 0;
 
     const tick = () => {
+      if (Date.now() < idleHoldRef.current) {
+        timer = window.setTimeout(tick, 1000);
+        return;
+      }
       if (!busyRef.current) {
         const cat = catRef.current;
         if (cat) {
@@ -350,6 +355,7 @@ export default function App() {
 
     setWinner(winnerName);
     confetti();
+    idleHoldRef.current = Date.now() + 8000;
     busyRef.current = false;
     setBusy(false);
   }, [names, tiles, runCatMove, areaFor, randomPoint]);
